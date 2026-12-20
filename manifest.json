@@ -11,7 +11,11 @@
   "orientation": "portrait",
   "theme_color": "#080c16",
   "background_color": "#080c16",
-  "categories": ["science", "utilities", "education"],
+  "categories": [
+    "science",
+    "utilities",
+    "education"
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -26,7 +30,7 @@
       "purpose": "any"
     },
     {
-      "src": "icons/icon-512.png",
+      "src": "icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

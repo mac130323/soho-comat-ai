@@ -861,6 +861,50 @@
     return reports;
   }
 
+  // Markdown fallback parser for the same report table when read through r.jina.ai
+  // (rows look like: [report_id](url)Contributor 2026-12-19 Potential Comet Kreutz C2 0800 958 155 ...✔️)
+  function parseReportsMarkdown(text) {
+    var out = [];
+    if (!text) return out;
+    var GROUPS = { 'Kreutz': 1, 'Meyer': 1, 'Non-Group': 1, 'Marsden': 1, 'Kracht': 1, 'Kracht2': 1, 'Unknown': 1, 'Sunskirter': 1, 'Sungrazer': 1 };
+    var blocks = text.split(/\n(?=\[report_)/);
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i].trim();
+      var m = block.match(/^\[(report_[^\]]+)\]\([^)]*\)([\s\S]*)$/);
+      if (!m) continue;
+      var title = m[1];
+      var body = m[2].replace(/\s+/g, ' ').trim();
+      var dm = body.match(/^(.*?)\s+(\d{4}-\d{2}-\d{2})\s+([\s\S]*)$/);
+      if (!dm) continue;
+      var contributor = dm[1].trim();
+      var dateStr = dm[2];
+      var rest = dm[3];
+      var camMatch = rest.match(/\b(CCOR2|C2|C3|STA|STB|COR2)\b/);
+      if (!camMatch) continue;
+      var camTok = camMatch[1];
+      var beforeCam = rest.slice(0, camMatch.index).trim();
+      var afterCam = rest.slice(camMatch.index + camTok.length).trim();
+      // type + optional group before the camera column
+      var toks = beforeCam ? beforeCam.split(/\s+/) : [];
+      var group = '';
+      if (toks.length && GROUPS[toks[toks.length - 1]]) { group = toks.pop(); }
+      var stype = toks.join(' ');
+      // endorsed checkmarks trail the frame list
+      var endorsed = '';
+      var em = afterCam.match(/[✔✅]/g);
+      if (em && em.length) endorsed = em.length > 1 ? '✔️ ×' + em.length : '✔️';
+      var frames = afterCam.replace(/[✔✅][^\s]*/g, '').replace(/[✔✅,]/g, '').replace(/\s+/g, ' ').trim();
+      var fm = frames.match(/(\d{2}:?\d{2})\s+(\d{1,4})\s+(\d{1,4})/);
+      var fx = fm ? parseInt(fm[2], 10) : null;
+      var fy = fm ? parseInt(fm[3], 10) : null;
+      out.push({
+        title: title, contributor: contributor, date: dateStr, type: stype,
+        group: group, camera: camTok, frames: frames.slice(0, 120), endorsed: endorsed, x: fx, y: fy
+      });
+    }
+    return out;
+  }
+
   return {
     PEAK_MIN_THR: PEAK_MIN_THR,
     PEAK_PCTL_K: PEAK_PCTL_K,
@@ -885,6 +929,7 @@
     knownMatch: knownMatch,
     analyzeFrames: analyzeFrames,
     parseReportsHtml: parseReportsHtml,
+    parseReportsMarkdown: parseReportsMarkdown,
     pyRound: pyRound
   };
 });

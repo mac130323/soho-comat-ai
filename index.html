@@ -909,22 +909,28 @@ ${ptsText}${pts1024Txt}</div>
       `).join('');
     }
 
-    // Live Sungrazer report list: try direct fetch first, then public read-only CORS relays.
+    // Live Sungrazer report list: direct fetch first, then public read-only relays
+    // (HTML relays, and r.jina.ai as a markdown fallback).
     const SUNGRAZER_REPORTS_URL = 'https://sungrazer.nrl.navy.mil/reports';
-    const REPORT_FETCHERS = [
-      (u) => u,
-      (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u),
-      (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u),
-      (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u)
+    const REPORT_SOURCES = [
+      { make: (u) => u, mode: 'html' },
+      { make: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u), mode: 'html' },
+      { make: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u), mode: 'html' },
+      { make: (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u), mode: 'html' },
+      { make: (u) => 'https://r.jina.ai/' + u, mode: 'markdown' }
     ];
 
     async function fetchSungrazerReports() {
-      for (const makeUrl of REPORT_FETCHERS) {
+      for (const src of REPORT_SOURCES) {
         try {
-          const res = await fetch(makeUrl(SUNGRAZER_REPORTS_URL), { cache: 'no-store' });
+          const res = await fetch(src.make(SUNGRAZER_REPORTS_URL), { cache: 'no-store' });
           if (!res.ok) continue;
-          const html = await res.text();
-          const reports = SohoCometEngine.parseReportsHtml(html);
+          const text = await res.text();
+          let reports = src.mode === 'markdown'
+            ? SohoCometEngine.parseReportsMarkdown(text)
+            : SohoCometEngine.parseReportsHtml(text);
+          if (!reports.length) reports = SohoCometEngine.parseReportsMarkdown(text);
+          if (!reports.length) reports = SohoCometEngine.parseReportsHtml(text);
           if (reports.length) return reports.slice(0, 20);
         } catch (e) { /* try the next route */ }
       }

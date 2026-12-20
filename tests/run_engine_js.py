@@ -162,5 +162,25 @@ ok = (len(js_reports) == 2 and js_reports[0]["contributor"] == "Oh Yuan" and js_
 print(("PASS" if ok else "FAIL") + " [parseReportsHtml] %s" % json.dumps(js_reports, ensure_ascii=False))
 all_ok = all_ok and ok
 
+# parseReportsMarkdown against a sample of the r.jina.ai rendered table
+sample_md = """Title: Comet Reports | Sungrazer
+
+Markdown Content:
+[report_nu_20261219210901](https://sungrazer.nrl.navy.mil/report/reportnu20261219210901)NEW USER 2026-12-19 Potential Comet C3 22:06 473 287  
+22:30 471 287  
+22:54 470 287
+[report_nu_20261218193845](https://x)NEW USER 2026-12-18 Potential Comet Kreutz C2 23:12 245 405  
+23:24 244 431  
+23:36 247 431✔️, ✔️, ✔️
+"""
+js_md = json.loads(ctx.eval(
+    "JSON.stringify(SohoCometEngine.parseReportsMarkdown(%s))" % json.dumps(sample_md)))
+ok = (len(js_md) == 2 and js_md[0]["contributor"] == "NEW USER" and js_md[0]["camera"] == "C3"
+      and js_md[0]["x"] == 473 and js_md[0]["y"] == 287 and js_md[0]["group"] == ""
+      and js_md[1]["group"] == "Kreutz" and js_md[1]["x"] == 245 and js_md[1]["y"] == 405
+      and js_md[1]["endorsed"].startswith("✔️"))
+print(("PASS" if ok else "FAIL") + " [parseReportsMarkdown] %s" % json.dumps(js_md, ensure_ascii=False))
+all_ok = all_ok and ok
+
 print("\nRESULT:", "ALL PASS" if all_ok else "SOME FAILED")
 sys.exit(0 if all_ok else 1)
