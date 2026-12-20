@@ -1,0 +1,65 @@
+# ☄️ SOHO 혜성 AI 탐색기 (PWA)
+
+SOHO LASCO **C2 / C3** 코로나그래프 연속 사진 3장을 고르면, **서버 없이 브라우저 안에서** 혜성 후보 궤적과 Sungrazer 보고용 1024 기준 좌표를 뽑아 주는 정적 웹앱(PWA)입니다.
+
+- 기존 Flask 백엔드(`app.py`)의 탐지·점수 로직을 순수 JavaScript(`engine.js`, Canvas + TypedArray)로 1:1 포팅했습니다.
+- 2000~2026년 Sungrazer 4,409건 학습 모델(`comet_model.json`, 약 60 KB)을 그대로 포함했습니다.
+- GitHub Pages 같은 정적 호스팅에 폴더째 올리면 바로 동작합니다. 설치(PWA)하면 오프라인에서도 분석할 수 있습니다.
+
+## 주요 기능
+
+| 단계 | 내용 |
+| --- | --- |
+| 입력 | LASCO C2/C3 512×512(원본 1024) 연속 3장, 약 12분 간격 기준 |
+| 전처리 | 512×512 리사이즈 → 3프레임 시간 중앙값 배경 차감 → 마스크(차폐막·시야·타임스탬프 제거) → 링 평균 제거(sharp map) |
+| 피크 | 3×3 스무딩, 적응 임계값(0.6 × 99.9th percentile, 최소 6.0), 5×5 로컬 최대값, 프레임당 C2 110 / C3 160 개 |
+| 궤적 | 3프레임 등속 직선 매칭(허용 스텝 비율 0.35~2.8, cos_turn ≥ 0.95/0.90, perp ≤ 1.6/1.3) |
+| 하드컷 | 학습된 속도 분포 기반 C2 24.78~147.56 px/h, C3 3.5~26.73 px/h (0.7×p0.5 ~ 1.35×p99.5) |
+| 점수 | fit 20 + 밝기 일관성 8 + 강도 8 + 품질(SNR) 12 + 혜성군 유사도(mixture) 18 + 형태(morph_model) 14 + 속도 타당성 20, 배경 별은 ×0.30 |
+| 필터 | 배경 별(+X 수평 드리프트) 분리, 70점 이상 확실 후보(최대 5), 50~70점 약한 후보는 접힌 `<details>`(최대 3) |
+| 대조 | 모델에 담긴 2026년 정규화 보고 80건 궤적(1024 UL 폴리라인)과 기하학적 대조(방향·속도·태양방향·거리 40px) |
+| UI | 다크 테마, 블링크 비교기(자동 재생/프레임 선택), 후보 오버레이, C2/C3 오늘 폴더 링크(UTC 자동 갱신), 실시간 Sungrazer 보고 목록 |
+
+## 파일 구성
+
+```
+index.html          메인 페이지 (다크 UI + 블링크 비교기 + 결과 카드 + PWA 연결)
+engine.js           브라우저 분석 엔진 (app.py 로직 1:1 포팅)
+comet_model.json    2000~2026 학습 모델 (comet_model_data.py에서 추출, 4,409건)
+manifest.json       PWA 매니페스트 (standalone, #080c16)
+sw.js               서비스 워커 (앱 셸 캐시, 오프라인)
+icons/              192·512·180·32 PNG 아이콘
+tests/              JS↔Python 동등성 검증 스크립트와 픽스처
+tools/make_icons.py 아이콘 생성 스크립트
+```
+
+## 로컬에서 실행
+
+```bash
+cd soho-comet-ai-site
+python3 -m http.server 8080
+# 브라우저에서 http://localhost:8080/ 열기
+```
+
+## 검증
+
+`tests/gen_fixtures.py`는 실제 SOHO 샘플 프레임(및 합성 혜성 프레임)을 기존 Flask `/api/analyze`에 넣어
+Python 결과와 512×512 그레이스케일 입력을 저장하고, `tests/run_engine_js.py`는 같은 입력을
+QuickJS로 `engine.js`에 넣어 결과 JSON을 비교합니다.
+
+```bash
+python3 tests/gen_fixtures.py   # 픽스처 재생성 (기존 백엔드 필요)
+python3 tests/run_engine_js.py  # JS ↔ Python 비교 (tolerance 1e-9)
+```
+
+검증 결과: 6개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성) 모두 필드 단위 완전 일치
+(후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값 포함), `knownMatch`·`speedPlausibility`·`parseReportsHtml` 단위 테스트 통과.
+
+## 개인정보
+
+- 분석에 쓰는 사진과 512px 그레이스케일 배열은 **브라우저 메모리 안에서만** 처리되며 어디로도 업로드되지 않습니다.
+- 실시간 Sungrazer 목록(4번 섹션)만 공개 페이지 `sungrazer.nrl.navy.mil/reports`를 읽으려고 시도하며, 브라우저 CORS로 막히면 공개 읽기용 릴레이를 거칩니다. 이 경우에도 사용자의 사진은 전송되지 않습니다.
+
+## 배포
+
+정적 호스팅이면 어디든(예: GitHub Pages `main` 브랜치 `/`) 그대로 올리면 됩니다. 서비스 워커는 `./` 기준 상대경로라 하위 경로(`https://<user>.github.io/soho-comet-ai/`)에서도 동작합니다.

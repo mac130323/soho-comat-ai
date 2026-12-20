@@ -1,0 +1,4 @@
+# regenerated binary test fixtures (see tests/gen_fixtures.py)
+tests/fixtures/
+__pycache__/
+*.pyc

@@ -1,0 +1,890 @@
+/*
+ * SOHO 혜성 AI 탐색기 — 브라우저 분석 엔진
+ *
+ * Python 백엔드(app.py)의 탐지/점수 로직을 브라우저 JavaScript로 1:1 포팅한 엔진입니다.
+ *   512x512 리사이즈 입력 → 3프레임 시간 중앙값 배경 차감 → 링 평균 제거(sharp map)
+ *   → 로컬 피크 추출 → 3프레임 등속 직선 궤적 매칭 → 2000~2026년 4,409건 학습 모델로
+ *   속도 하드컷 / 혜성군 유사도 / 형태(morph_model) / 배경 별 드리프트(+X) / 기등록 80건 대조.
+ *
+ * 외부 의존성 없음. DOM을 사용하지 않으므로 브라우저와 테스트(Node/QuickJS) 모두에서 동작합니다.
+ */
+(function (root, factory) {
+  var engine = factory();
+  if (typeof module === 'object' && module.exports) module.exports = engine;
+  if (root) root.SohoCometEngine = engine;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  // ---- Detection / scoring settings (512x512 analysis space) ----
+  var PEAK_MIN_THR = 6.0;        // minimum sharp-peak threshold
+  var PEAK_PCTL_K = 0.6;         // adaptive floor: 0.6 * (99.9th percentile of |sharp|)
+  var MAX_PEAKS = { C2: 110, C3: 160 };   // peaks kept per frame (C3 has more point sources)
+  var MAX_TRACKS = 400;          // tracks scored in detail
+  var MIN_STEP_RATIO = 0.35;     // allow accelerating / uneven frame spacing
+  var MAX_STEP_RATIO = 2.8;
+  var ASSUMED_FRAME_GAP_MIN = 12.0;
+  var CANDIDATE_MIN_SCORE = 70.0;   // confident candidates only; weaker tracks are hidden
+  var WEAK_MIN_SCORE = 50.0;
+  var MAX_CANDIDATES = 5;
+  var MAX_WEAK = 3;
+  var HARD_LO_FACTOR = 0.70;     // hard speed bound = factor * p0.5 of the 2000-2026 learned distribution
+  var HARD_HI_FACTOR = 1.35;     // hard speed bound = factor * p99.5
+
+  // Fallbacks if the learned model is missing (values learned from 2000-2026 Sungrazer data, 1024-px/hr)
+  var CAM_FALLBACK = {
+    C2: { inner: 90, outer: 360, min_cos_turn: 0.95, max_perp: 1.6,
+          speed_lo: 24.8, speed_hi: 147.6, star_speed: [5.0, 34.0], star_angle_deg: 12.5 },
+    C3: { inner: 46, outer: 270, min_cos_turn: 0.90, max_perp: 1.3,
+          speed_lo: 3.5, speed_hi: 26.7, star_speed: [1.5, 14.0], star_angle_deg: 12.5 }
+  };
+
+  var W = 512, H = 512, NPIX = W * H;
+
+  // ------------------------------------------------------------------------
+  // Small numeric helpers (match Python/numpy semantics)
+  // ------------------------------------------------------------------------
+
+  // Python-style round(): banker's rounding (round half to even) at nd decimals.
+  function pyRound(x, nd) {
+    nd = nd || 0;
+    if (!isFinite(x)) return x;
+    var f = Math.pow(10, nd);
+    var y = x * f;
+    var fl = Math.floor(y);
+    var frac = y - fl;
+    var r;
+    if (Math.abs(frac - 0.5) < 1e-9) r = (fl % 2 === 0) ? fl : fl + 1;
+    else r = Math.round(y);
+    return r / f;
+  }
+  function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+  function medianOf(arr) {
+    if (!arr.length) return 0;
+    var s = Array.prototype.slice.call(arr).sort(function (a, b) { return a - b; });
+    var n = s.length;
+    if (n % 2) return s[(n - 1) / 2];
+    return 0.5 * (s[n / 2 - 1] + s[n / 2]);
+  }
+  // numpy.percentile(..., method="linear") on an ascending sorted array
+  function percentileLinear(sorted, q) {
+    var n = sorted.length;
+    if (!n) return NaN;
+    var pos = (q / 100) * (n - 1);
+    var lo = Math.floor(pos), hi = Math.ceil(pos);
+    if (lo === hi) return sorted[lo];
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+  }
+
+  // ------------------------------------------------------------------------
+  // Learned-model helpers
+  // ------------------------------------------------------------------------
+
+  function modelInfo(model) {
+    if (!model) return { learned_count: 0, groups: [], trained: false };
+    var meta = model.meta || {};
+    var ps = model.patch_stats || {};
+    var mm = ps.morph_model || {};
+    return {
+      learned_count: parseInt(model.learned_count || 0, 10),
+      groups: model.groups || [],
+      distinct_comets: (meta.distinct_comets !== undefined) ? meta.distinct_comets : parseInt(model.learned_count || 0, 10),
+      years_covered: meta.years_covered || '',
+      by_camera: meta.by_camera || {},
+      by_group: meta.by_group || {},
+      reports_scanned: meta.reports_scanned || 0,
+      xy_files_downloaded: meta.xy_files_downloaded || 0,
+      patch_comets: meta.patch_comets || 0,
+      patch_frames: meta.patch_frames || 0,
+      cosmic_ray_patches: meta.cosmic_ray_patches || 0,
+      star_patches: meta.star_patches || 0,
+      endorsed_comets: meta.endorsed_comets || 0,
+      morph_auc: (mm.loro_auc !== undefined) ? mm.loro_auc : null,
+      morph_auc_cam: mm.cam_auc || {},
+      generated_at: meta.generated_at || '',
+      trained: true
+    };
+  }
+
+  function camCfg(camera, model) {
+    var fb = CAM_FALLBACK[camera] || CAM_FALLBACK.C2;
+    var cfg = {
+      inner: fb.inner, outer: fb.outer, min_cos_turn: fb.min_cos_turn, max_perp: fb.max_perp,
+      speed_lo: fb.speed_lo, speed_hi: fb.speed_hi, star_speed: fb.star_speed.slice(),
+      star_angle_deg: fb.star_angle_deg
+    };
+    var ov = (((model || {}).overall_stats || {})[camera] || {}).speed_px_hr || null;
+    if (ov) {
+      try {
+        cfg.speed_lo = pyRound(HARD_LO_FACTOR * parseFloat(ov['p0.5']), 2);
+        cfg.speed_hi = pyRound(HARD_HI_FACTOR * parseFloat(ov['p99.5']), 2);
+      } catch (e) { /* keep fallback */ }
+    }
+    var sd = ((model || {}).star_drift || {})[camera] || {};
+    if (sd.speed_px_hr_range) {
+      cfg.star_speed = [parseFloat(sd.speed_px_hr_range[0]), parseFloat(sd.speed_px_hr_range[1])];
+    }
+    // step bounds in 512 analysis space: speed_hr = step_512 * 2 * (60 / gap)
+    var conv = 2.0 * (60.0 / ASSUMED_FRAME_GAP_MIN);
+    cfg.min_step = Math.max(0.15, cfg.speed_lo / conv);
+    cfg.max_step = cfg.speed_hi / conv;
+    return cfg;
+  }
+
+  function smooth3(a) {
+    var out = new Float32Array(NPIX);
+    for (var y = 0; y < H; y++) {
+      var ym = (y > 0 ? y - 1 : 0) * W;
+      var y0 = y * W;
+      var yp = (y < H - 1 ? y + 1 : H - 1) * W;
+      for (var x = 0; x < W; x++) {
+        var xm = x > 0 ? x - 1 : 0;
+        var xp = x < W - 1 ? x + 1 : W - 1;
+        out[y0 + x] = (
+          a[ym + xm] + 2 * a[ym + x] + a[ym + xp] +
+          2 * a[y0 + xm] + 4 * a[y0 + x] + 2 * a[y0 + xp] +
+          a[yp + xm] + 2 * a[yp + x] + a[yp + xp]
+        ) / 16.0;
+      }
+    }
+    return out;
+  }
+
+  // Precompute 21x21 patch geometry (half = 10)
+  var PATCH_HALF = 10, PATCH_SIDE = 2 * PATCH_HALF + 1, PATCH_N = PATCH_SIDE * PATCH_SIDE;
+  var P_DX = new Float64Array(PATCH_N), P_DY = new Float64Array(PATCH_N), P_RR = new Float64Array(PATCH_N);
+  var P_M2 = new Uint8Array(PATCH_N);       // rr <= 2
+  var P_RING = new Uint8Array(PATCH_N);     // 7 <= rr <= 10
+  var P_RING1 = new Uint8Array(PATCH_N);    // 0.9 <= rr <= 1.5
+  var P_R4 = new Uint8Array(PATCH_N);       // rr <= 4
+  var P_R5 = new Uint8Array(PATCH_N);       // rr <= 5
+  var P_WING = new Uint8Array(PATCH_N);     // 2 < rr <= 5
+  var P_OUTER = new Uint8Array(PATCH_N);    // 5 < rr <= 10
+  var P_RING_IDX = [], P_RING1_IDX = [], P_R4_IDX = [], P_R5_IDX = [];
+  (function initPatchGeometry() {
+    var k = 0;
+    for (var dy = -PATCH_HALF; dy <= PATCH_HALF; dy++) {
+      for (var dx = -PATCH_HALF; dx <= PATCH_HALF; dx++, k++) {
+        var rr = Math.sqrt(dx * dx + dy * dy);
+        P_DX[k] = dx; P_DY[k] = dy; P_RR[k] = rr;
+        if (rr <= 2) P_M2[k] = 1;
+        if (rr >= 7 && rr <= 10) { P_RING[k] = 1; P_RING_IDX.push(k); }
+        if (rr >= 0.9 && rr <= 1.5) { P_RING1[k] = 1; P_RING1_IDX.push(k); }
+        if (rr <= 4) { P_R4[k] = 1; P_R4_IDX.push(k); }
+        if (rr <= 5) { P_R5[k] = 1; P_R5_IDX.push(k); }
+        if (rr > 2 && rr <= 5) P_WING[k] = 1;
+        if (rr > 5 && rr <= 10) P_OUTER[k] = 1;
+      }
+    }
+  })();
+
+  /**
+   * 21x21 patch features around a candidate point (512 analysis space).
+   * Used both on the raw grayscale frame (imgs) and on the sharp/diff map (sharp_maps).
+   * Learned from 140 real comet patches vs 1,710 cosmic-ray + 875 star patches (2000-2026).
+   */
+  function patchFeats2(arr, x, y) {
+    var half = PATCH_HALF;
+    var cx = pyRound(x, 0), cy = pyRound(y, 0);
+    if (cx < half || cy < half || cx >= W - half || cy >= H - half) return null;
+    var res = new Float64Array(PATCH_N);
+    var ringVals = new Array(P_RING_IDX.length);
+    var k = 0, ri = 0;
+    for (var dy = -half; dy <= half; dy++) {
+      var row = (cy + dy) * W + cx;
+      for (var dx = -half; dx <= half; dx++, k++) {
+        var v = arr[row + dx];
+        res[k] = v;
+        if (P_RING[k]) ringVals[ri++] = v;
+      }
+    }
+    var bg = medianOf(ringVals);
+    var dev = new Array(ringVals.length);
+    for (var i = 0; i < ringVals.length; i++) dev[i] = Math.abs(ringVals[i] - bg);
+    var noise = Math.max(1.4826 * medianOf(dev), 0.5);
+    for (k = 0; k < PATCH_N; k++) res[k] = res[k] - bg;
+
+    // peak within rr <= 2
+    var peak = -Infinity, iy = 0, ix = 0;
+    for (k = 0; k < PATCH_N; k++) {
+      if (P_M2[k] && res[k] > peak) { peak = res[k]; iy = Math.floor(k / PATCH_SIDE); ix = k % PATCH_SIDE; }
+    }
+    if (!(peak > 0)) return null;
+
+    var t035 = Math.max(0.35 * peak, noise);
+    var t050 = Math.max(0.5 * peak, noise);
+    var area035 = 0, area050 = 0;
+    var core2 = 0, wing = 0, outer = 0;
+    var wsum = 0, wsumx = 0, wsumy = 0;
+    for (k = 0; k < PATCH_N; k++) {
+      var r = res[k];
+      if (r >= t035) area035++;
+      if (r >= t050) area050++;
+      var w = r - noise; if (w < 0) w = 0;
+      if (P_M2[k]) core2 += w;
+      if (P_WING[k]) wing += w;
+      if (P_OUTER[k]) outer += w;
+      if (P_R5[k]) {
+        wsum += w; wsumx += w * P_DX[k]; wsumy += w * P_DY[k];
+      }
+    }
+    var outer_core = outer / Math.max(core2, 1e-3);
+    var wing_core = wing / Math.max(core2, 1e-3);
+    var elong = 1.0, sig_maj = 0.0, sig_min = 0.0;
+    var tot = wsum;
+    if (tot > 1e-6) {
+      var mx = wsumx / tot, my = wsumy / tot;
+      var sxx = 0, syy = 0, sxy = 0;
+      for (j = 0; j < P_R5_IDX.length; j++) {
+        var idx5 = P_R5_IDX[j];
+        var w5 = res[idx5] - noise; if (w5 < 0) w5 = 0;
+        var ddx5 = P_DX[idx5] - mx, ddy5 = P_DY[idx5] - my;
+        sxx += w5 * ddx5 * ddx5; syy += w5 * ddy5 * ddy5; sxy += w5 * ddx5 * ddy5;
+      }
+      sxx /= tot; syy /= tot; sxy /= tot;
+      var tr = sxx + syy;
+      var det = sxx * syy - sxy * sxy;
+      var disc = Math.sqrt(Math.max(tr * tr / 4 - det, 0.0));
+      sig_maj = Math.sqrt(Math.max(tr / 2 + disc, 0.0));
+      sig_min = Math.sqrt(Math.max(tr / 2 - disc, 1e-6));
+      elong = sig_maj / Math.max(sig_min, 0.1);
+    }
+    var nb = [];
+    var nbrs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (var q = 0; q < 4; q++) {
+      var ny = iy + nbrs[q][0], nx2 = ix + nbrs[q][1];
+      if (ny >= 0 && ny < PATCH_SIDE && nx2 >= 0 && nx2 < PATCH_SIDE) {
+        nb.push(Math.max(res[ny * PATCH_SIDE + nx2], 0.0));
+      }
+    }
+    var neighbor = 0.0;
+    if (nb.length) {
+      var ns = 0; for (var j = 0; j < nb.length; j++) ns += nb[j];
+      neighbor = (ns / nb.length) / Math.max(peak, 1e-3);
+    }
+    var ring1Sum = 0, ring1Pos = 0;
+    for (j = 0; j < P_RING1_IDX.length; j++) {
+      var rv = res[P_RING1_IDX[j]];
+      if (rv > 0) ring1Sum += rv;
+      ring1Pos++;
+    }
+    var ring1_ratio = ring1Pos ? (ring1Sum / ring1Pos) / Math.max(peak, 1e-3) : 0.0;
+    var pos_flux = 0;
+    for (j = 0; j < P_R4_IDX.length; j++) {
+      var pv = res[P_R4_IDX[j]];
+      if (pv > 0) pos_flux += pv;
+    }
+    var peak_frac = peak / Math.max(pos_flux, 1e-3);
+
+    return {
+      snr: pyRound(peak / noise, 2),
+      'area_0.35': area035,
+      'area_0.5': area050,
+      outer_core: pyRound(outer_core, 3),
+      wing_core: pyRound(wing_core, 3),
+      elong: pyRound(elong, 2),
+      sig_maj: pyRound(sig_maj, 4),
+      sig_min: pyRound(sig_min, 4),
+      neighbor: pyRound(neighbor, 2),
+      ring1: pyRound(ring1_ratio, 2),
+      peak_frac: pyRound(peak_frac, 4)
+    };
+  }
+
+  function morphVector(f_raw, f_sharp) {
+    return [
+      0.5 * (Math.log(f_raw['area_0.35'] + 1.0) + Math.log(f_sharp['area_0.35'] + 1.0)),
+      0.5 * (Math.log(f_raw['area_0.5'] + 1.0) + Math.log(f_sharp['area_0.5'] + 1.0)),
+      Math.log(f_sharp.sig_maj + 0.01),
+      f_sharp.elong,
+      0.5 * (f_raw.peak_frac + f_sharp.peak_frac),
+      Math.log(Math.min(f_sharp.outer_core, 100.0) + 1.0)
+    ];
+  }
+
+  function morphLogit(vec, mm) {
+    var mean = mm.mean || [], std = mm.std || [], w = mm.weights || [];
+    var b = parseFloat(mm.bias || 0.0);
+    if (w.length !== vec.length || mean.length !== vec.length || std.length !== vec.length) return 0.0;
+    var z = b;
+    for (var i = 0; i < w.length; i++) z += w[i] * (vec[i] - mean[i]) / (std[i] + 1e-6);
+    return Math.max(-30.0, Math.min(30.0, z));
+  }
+
+  // Balanced logistic model learned on real comet patches vs cosmic-ray/star patches.
+  function morphCometLikeness(pairs, mm) {
+    if (!pairs || !pairs.length || !mm || !mm.weights || !mm.weights.length) return 0.5;
+    var s = 0.0, used = 0;
+    for (var i = 0; i < pairs.length; i++) {
+      var z = morphLogit(morphVector(pairs[i][0], pairs[i][1]), mm);
+      s += 1.0 / (1.0 + Math.exp(-z));
+      used++;
+    }
+    return used ? s / used : 0.5;
+  }
+
+  // Plausibility of a 1024-px/hr speed against the 2000-2026 learned distribution.
+  // Returns [plausibility 0..1, hard_ok]. Outside [0.70*p0.5, 1.35*p99.5] the candidate is rejected.
+  function speedPlausibility(camera, speed_hr, model) {
+    var ov = (((model || {}).overall_stats || {})[camera] || {}).speed_px_hr;
+    if (!ov) {
+      var fb = CAM_FALLBACK[camera] || CAM_FALLBACK.C2;
+      if (speed_hr < fb.speed_lo || speed_hr > fb.speed_hi) return [0.0, false];
+      return [1.0, true];
+    }
+    var hard_lo = HARD_LO_FACTOR * parseFloat(ov['p0.5']);
+    var hard_hi = HARD_HI_FACTOR * parseFloat(ov['p99.5']);
+    if (speed_hr < hard_lo || speed_hr > hard_hi) return [0.0, false];
+    var p5 = parseFloat(ov['p5']), p95 = parseFloat(ov['p95']);
+    if (p5 <= speed_hr && speed_hr <= p95) return [1.0, true];
+    if (speed_hr < p5) {
+      var f = (speed_hr - parseFloat(ov['p0.5'])) / Math.max(p5 - parseFloat(ov['p0.5']), 1e-6);
+      return [Math.max(0.25, Math.min(1.0, 0.25 + 0.75 * f)), true];
+    }
+    var f2 = (parseFloat(ov['p99.5']) - speed_hr) / Math.max(parseFloat(ov['p99.5']) - p95, 1e-6);
+    return [Math.max(0.25, Math.min(1.0, 0.25 + 0.75 * f2)), true];
+  }
+
+  // Compare a candidate track with learned per-group (2000-2026) trajectory/speed statistics.
+  // mixture_similarity weights each group by its real share of the population (Kreutz ~80%, ...).
+  function groupSimilarities(camera, cos_sun, speed_hr, r_start, quadrant, model) {
+    var gstats = ((model || {}).group_stats || {})[camera] || {};
+    var sims = {};
+    var total_n = 0;
+    var keys = Object.keys(gstats);
+    for (var gi = 0; gi < keys.length; gi++) {
+      var g = keys[gi], st = gstats[g];
+      if (g === 'Unknown') continue;
+      var z_cos = (cos_sun - st.cos_sun.median) / Math.max(st.cos_sun.sigma, 0.08);
+      var z_r = (r_start - st.r_start.median) / Math.max(st.r_start.sigma, 60.0);
+      var z_sp = (Math.log(Math.max(speed_hr, 0.5)) - st.log_speed_px_hr.median) / Math.max(st.log_speed_px_hr.sigma, 0.30);
+      var qfrac = parseFloat((st.quadrants || {})[quadrant] || 0.0);
+      var sim = Math.exp(-0.5 * (z_cos * z_cos + 0.25 * z_r * z_r + 0.25 * z_sp * z_sp));
+      sim *= (0.75 + 0.5 * qfrac);
+      var spw = st.speed_px_hr;
+      if (spw) {
+        if (speed_hr < (spw['p0.5'] !== undefined ? parseFloat(spw['p0.5']) : 0.0) * 0.8 ||
+            speed_hr > (spw['p99.5'] !== undefined ? parseFloat(spw['p99.5']) : 1e9) * 1.3) {
+          sim *= 0.25;
+        }
+      }
+      sims[g] = pyRound(Math.max(0.0, Math.min(1.0, sim)), 3);
+      total_n += parseInt(st.n || 0, 10);
+    }
+    var simKeys = Object.keys(sims);
+    if (!simKeys.length) return ['Unknown', 0.0, {}, 0.0];
+    var pg = simKeys[0];
+    for (var i = 1; i < simKeys.length; i++) if (sims[simKeys[i]] > sims[pg]) pg = simKeys[i];
+    var mix = 0.0;
+    if (total_n > 0) {
+      for (i = 0; i < simKeys.length; i++) {
+        var gg = simKeys[i];
+        var n_g = parseInt(gstats[gg].n || 0, 10);
+        mix += (n_g / total_n) * sims[gg];
+      }
+    }
+    return [pg, sims[pg], sims, pyRound(Math.max(0.0, Math.min(1.0, mix)), 3)];
+  }
+
+  function segPointDist(px, py, ax, ay, bx, by) {
+    var vx = bx - ax, vy = by - ay;
+    var L2 = vx * vx + vy * vy;
+    if (L2 < 1e-9) return Math.hypot(px - ax, py - ay);
+    var t = Math.max(0.0, Math.min(1.0, ((px - ax) * vx + (py - ay) * vy) / L2));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  }
+
+  // Cross-check a candidate against recent normalized 2026 reports (1024 UL polylines).
+  // The image carries no usable date, so the match uses track geometry only.
+  function knownMatch(cand, model, camera, orig_size) {
+    var comets = (model || {}).comets || [];
+    var pts = cand.pts_512 || [];
+    if (pts.length < 2 || !comets.length) return null;
+    var k = 1024.0 / 512.0;
+    var c1024 = [];
+    for (var i = 0; i < pts.length; i++) c1024.push([pts[i][0] * k, pts[i][1] * k]);
+    var cdx = c1024[c1024.length - 1][0] - c1024[0][0];
+    var cdy = c1024[c1024.length - 1][1] - c1024[0][1];
+    var clen = Math.hypot(cdx, cdy) + 1e-6;
+    var cspeed = parseFloat(cand.speed_px_hr || 0.0) || 0.0;
+    var ccos = parseFloat(cand.cos_sun || 0.0) || 0.0;
+    var best = null, best_d = 1e9;
+    for (var ci = 0; ci < comets.length; ci++) {
+      var cm = comets[ci];
+      if (cm.camera && cm.camera !== camera) continue;
+      var rp = cm.pts || [];
+      if (rp.length < 2) continue;
+      var rdx = rp[rp.length - 1][0] - rp[0][0];
+      var rdy = rp[rp.length - 1][1] - rp[0][1];
+      var rlen = Math.hypot(rdx, rdy) + 1e-6;
+      var dir_cos = (cdx * rdx + cdy * rdy) / (clen * rlen);
+      if (dir_cos < 0.92) continue;
+      if (Math.abs(parseFloat(cm.cos_sun || 0.0) - ccos) > 0.15) continue;
+      var rs = parseFloat(cm.speed_px_hr || 0.0) || 0.0;
+      if (rs > 0 && cspeed > 0 && !(0.65 <= cspeed / rs && cspeed / rs <= 1.5)) continue;
+      var d = 1e9;
+      for (var pi = 0; pi < c1024.length; pi++) {
+        var p = c1024[pi];
+        for (var ai = 0; ai < rp.length - 1; ai++) {
+          var a = rp[ai], b = rp[ai + 1];
+          var dd = segPointDist(p[0], p[1], a[0], a[1], b[0], b[1]);
+          if (dd < d) d = dd;
+        }
+      }
+      if (d < best_d) { best_d = d; best = cm; }
+    }
+    if (best !== null && best_d < 40.0) {
+      return {
+        title: best.id || '',
+        contributor: best.contributor || '',
+        date: best.date || '',
+        group: best.group || '',
+        distance_px: pyRound(best_d, 1)
+      };
+    }
+    return null;
+  }
+
+  // ------------------------------------------------------------------------
+  // Main analysis pipeline
+  // ------------------------------------------------------------------------
+
+  /**
+   * @param {Array<Float32Array|number[]>} frames  three 512x512 grayscale frames (0..255)
+   * @param {string} camera  "C2" | "C3"
+   * @param {number} orig_size  original image size (512 or 1024)
+   * @param {object} model  parsed comet_model.json (or null)
+   * @returns {object} same shape as the Python /api/analyze JSON response
+   */
+  function analyzeFrames(frames, camera, orig_size, model) {
+    if (!frames || frames.length !== 3) throw new Error('사진을 정확히 3장 올려주세요.');
+    if (camera !== 'C2' && camera !== 'C3') camera = 'C2';
+    orig_size = parseInt(orig_size || 1024, 10) || 1024;
+
+    var cfg = camCfg(camera, model);
+    var mm = ((model || {}).patch_stats || {}).morph_model || {};
+    var learned = model ? parseInt(model.learned_count || 0, 10) : 0;
+
+    var imgs = [];
+    for (var f = 0; f < 3; f++) {
+      if (!frames[f] || frames[f].length !== NPIX) throw new Error('이미지는 512×512 그레이스케일이어야 합니다.');
+      imgs.push(frames[f]);
+    }
+
+    var h = H, w = W, cx = w / 2.0, cy = h / 2.0;
+
+    // Temporal median background of the 3 frames (median of 3 = sum - min - max)
+    var bg = new Float32Array(NPIX);
+    (function () {
+      var a = imgs[0], b = imgs[1], c = imgs[2];
+      for (var i = 0; i < NPIX; i++) {
+        var va = a[i], vb = b[i], vc = c[i];
+        var mn = va < vb ? (va < vc ? va : vc) : (vb < vc ? vb : vc);
+        var mx = va > vb ? (va > vc ? va : vc) : (vb > vc ? vb : vc);
+        bg[i] = va + vb + vc - mn - mx;
+      }
+    })();
+
+    // Coronagraph occulter & field-of-view mask (512x512 scale)
+    var inner_r = cfg.inner, outer_r = cfg.outer;
+    var mask = new Uint8Array(NPIX);
+    var dist = new Float32Array(NPIX);
+    for (var y = 0; y < h; y++) {
+      var dy = y - cy;
+      var yBase = y * w;
+      var stampRow = (y > h - 24); // timestamp stamp (bottom-left): yy > h-24 and xx < w*0.5
+      for (var x = 0; x < w; x++) {
+        var dx = x - cx;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        dist[yBase + x] = d;
+        var m = (d > inner_r && d < outer_r);
+        if (stampRow && x < w * 0.5) m = false;
+        mask[yBase + x] = m ? 1 : 0;
+      }
+    }
+
+    // Sharp maps: diff = (img - bg) * mask; sharp = diff - 0.6 * local_avg(offsets 0,3,6)
+    var sharp_maps = [];
+    for (var idx = 0; idx < 3; idx++) {
+      var img = imgs[idx];
+      var diff = new Float32Array(NPIX);
+      for (var i = 0; i < NPIX; i++) diff[i] = mask[i] ? (img[i] - bg[i]) : 0;
+      // edge-padded diff lookup (pad 3)
+      var diff3 = new Float32Array((w + 6) * (h + 6));
+      for (var py = 0; py < h + 6; py++) {
+        var sy = py - 3; sy = sy < 0 ? 0 : (sy > h - 1 ? h - 1 : sy);
+        for (var px = 0; px < w + 6; px++) {
+          var sx = px - 3; sx = sx < 0 ? 0 : (sx > w - 1 ? w - 1 : sx);
+          diff3[py * (w + 6) + px] = diff[sy * w + sx];
+        }
+      }
+      var sharp = new Float32Array(NPIX);
+      for (var yy = 0; yy < h; yy++) {
+        for (var xx = 0; xx < w; xx++) {
+          var s = 0.0;
+          for (var oy = 0; oy <= 6; oy += 3) {
+            var base = (yy + oy) * (w + 6) + xx;
+            s += diff3[base] + diff3[base + 3] + diff3[base + 6];
+          }
+          var local_avg = s / 9.0;
+          sharp[yy * w + xx] = diff[yy * w + xx] - local_avg * 0.6;
+        }
+      }
+      sharp_maps.push(sharp);
+    }
+
+    // Peak extraction per frame
+    var peaks_per_frame = [];
+    var thresholds = [];
+    var max_peaks = MAX_PEAKS[camera] || 120;
+    for (idx = 0; idx < 3; idx++) {
+      var sharpIdx = sharp_maps[idx];
+      var sm = smooth3(sharpIdx);
+
+      // 99.9th percentile of |sharp| over mask (sharp is non-negative inside? use values as-is like Python)
+      var svArr = new Float32Array(NPIX);
+      var nSv = 0;
+      for (i = 0; i < NPIX; i++) if (mask[i]) svArr[nSv++] = sharpIdx[i];
+      var sv = svArr.subarray(0, nSv);
+      sv.sort(); // numeric ascending for typed arrays
+      var p999 = nSv ? percentileLinear(sv, 99.9) : PEAK_MIN_THR;
+      var thr = Math.max(PEAK_MIN_THR, PEAK_PCTL_K * p999);
+      thresholds.push(pyRound(thr, 1));
+
+      // 5x5 local max of sm (constant -1e9 padding)
+      var smPad = new Float32Array((w + 4) * (h + 4));
+      smPad.fill(-1e9);
+      for (yy = 0; yy < h; yy++) {
+        for (xx = 0; xx < w; xx++) smPad[(yy + 2) * (w + 4) + (xx + 2)] = sm[yy * w + xx];
+      }
+      var xsList = [], ysList = [], valsList = [];
+      for (yy = 0; yy < h; yy++) {
+        for (xx = 0; xx < w; xx++) {
+          var v0 = sharpIdx[yy * w + xx];
+          if (!(v0 > thr)) continue;
+          var lm = -Infinity;
+          for (var ky = 0; ky < 5; ky++) {
+            var rowOff = (yy + ky) * (w + 4) + xx;
+            for (var kx = 0; kx < 5; kx++) {
+              var mv = smPad[rowOff + kx];
+              if (mv > lm) lm = mv;
+            }
+          }
+          if (sm[yy * w + xx] >= lm - 1e-6) {
+            xsList.push(xx); ysList.push(yy); valsList.push(v0);
+          }
+        }
+      }
+      if (xsList.length > max_peaks) {
+        // emulate np.argsort(vals)[-max_peaks:] (ascending stable order of the kept tail)
+        var order = new Array(xsList.length);
+        for (i = 0; i < order.length; i++) order[i] = i;
+        order.sort(function (a, b) {
+          var d0 = valsList[a] - valsList[b];
+          return d0 !== 0 ? d0 : a - b;
+        });
+        var keep = order.slice(order.length - max_peaks);
+        var kxs = new Array(max_peaks), kys = new Array(max_peaks), kvs = new Array(max_peaks);
+        for (i = 0; i < max_peaks; i++) {
+          kxs[i] = xsList[keep[i]]; kys[i] = ysList[keep[i]]; kvs[i] = valsList[keep[i]];
+        }
+        peaks_per_frame.push({ xs: kxs, ys: kys, vals: kvs });
+      } else {
+        peaks_per_frame.push({ xs: xsList, ys: ysList, vals: valsList });
+      }
+    }
+
+    var MIN_STEP = cfg.min_step, MAX_STEP = cfg.max_step;
+    var MIN_COS_TURN = cfg.min_cos_turn, MAX_PERP = cfg.max_perp;
+
+    var P0 = peaks_per_frame[0], P1 = peaks_per_frame[1], P2 = peaks_per_frame[2];
+    var raw_tracks = [];
+    if (P0.xs.length && P1.xs.length && P2.xs.length) {
+      for (var i0 = 0; i0 < P0.xs.length; i0++) {
+        var x0v = P0.xs[i0], y0v = P0.ys[i0], v0v = P0.vals[i0];
+        for (var j1 = 0; j1 < P1.xs.length; j1++) {
+          var ddx = P1.xs[j1] - x0v, ddy = P1.ys[j1] - y0v;
+          var s1 = Math.hypot(ddx, ddy);
+          if (!(s1 >= MIN_STEP && s1 <= MAX_STEP)) continue;
+          var ux = ddx / s1, uy = ddy / s1;
+          var x1v = P1.xs[j1], y1v = P1.ys[j1], v1v = P1.vals[j1];
+          for (var k2 = 0; k2 < P2.xs.length; k2++) {
+            var w2x = P2.xs[k2] - x1v, w2y = P2.ys[k2] - y1v;
+            var l2 = Math.hypot(w2x, w2y);
+            if (!(l2 >= MIN_STEP_RATIO * s1 && l2 <= MAX_STEP_RATIO * s1 && l2 <= MAX_STEP)) continue;
+            var cosang = (w2x * ux + w2y * uy) / (l2 + 1e-6);
+            if (!(cosang >= MIN_COS_TURN)) continue;
+            var perp = Math.abs(w2x * uy - w2y * ux);
+            if (!(perp <= MAX_PERP)) continue;
+            raw_tracks.push([
+              x0v, y0v, v0v,
+              x1v, y1v, v1v,
+              P2.xs[k2], P2.ys[k2], P2.vals[k2],
+              perp, cosang, s1, l2
+            ]);
+          }
+        }
+      }
+    }
+
+    var scale = orig_size / 512.0;
+    var candidates = [];
+    var bg_stars = [];
+    var rejected_speed = 0;
+
+    function quickScore(t) {
+      var v0 = t[2], v1 = t[5], v2 = t[8], perp = t[9], cosang = t[10];
+      var mxv = Math.max(v0, v1, v2), mnv = Math.min(v0, v1, v2);
+      var br = mnv / (mxv + 1e-6);
+      var stg = Math.min(1.0, Math.log10(mxv + 1) / 2.3);
+      var fit = Math.max(0.0, 1.0 - perp / MAX_PERP) * Math.max(0.0, Math.min(1.0, (cosang - MIN_COS_TURN) / 0.05));
+      return fit * 0.5 + br * 0.2 + stg * 0.3;
+    }
+    if (raw_tracks.length > MAX_TRACKS) {
+      raw_tracks.sort(function (a, b) { return quickScore(b) - quickScore(a); });
+      raw_tracks = raw_tracks.slice(0, MAX_TRACKS);
+    }
+
+    for (var ti = 0; ti < raw_tracks.length; ti++) {
+      var t = raw_tracks[ti];
+      var x0 = t[0], y0 = t[1], v0 = t[2], x1 = t[3], y1 = t[4], v1 = t[5];
+      var x2 = t[6], y2 = t[7], v2 = t[8], perp = t[9], cosang = t[10], s1 = t[11], l2 = t[12];
+      var tdx = x2 - x0, tdy = y2 - y0;
+      var rx = cx - x0, ry = cy - y0;
+      var r_norm = Math.hypot(rx, ry) + 1e-6;
+      var total = Math.hypot(tdx, tdy) + 1e-6;
+      var cos_sun = (tdx * rx + tdy * ry) / (total * r_norm);
+
+      var step_avg = (s1 + l2) / 2.0;
+      var step_2x = step_avg * 2.0;
+      var speed_hr = step_2x * (60.0 / ASSUMED_FRAME_GAP_MIN);
+      var r_start_2x = r_norm * 2.0;
+      var quadrant = (y0 < cy ? 'N' : 'S') + (x0 < cx ? 'W' : 'E');
+
+      var sp = speedPlausibility(camera, speed_hr, model);
+      var speed_plaus = sp[0], speed_ok = sp[1];
+      if (!speed_ok) { rejected_speed++; continue; }
+
+      // background star drift: stars move +X (right) nearly horizontally in LASCO
+      var angle_deg = Math.atan2(tdy, tdx) * 180.0 / Math.PI;
+      var is_star_drift = !!(tdx > 0 && Math.abs(angle_deg) <= cfg.star_angle_deg);
+
+      var mxv = Math.max(v0, v1, v2), mnv = Math.min(v0, v1, v2);
+      var b_ratio = mnv / (mxv + 1e-6);
+      var strength = Math.min(1.0, Math.log10(mxv + 1.0) / 2.3);
+
+      // morphology: 21x21 patch profile on each frame (raw + sharp map), learned vs CR/star
+      var pairs = [];
+      var coords = [[x0, y0], [x1, y1], [x2, y2]];
+      for (var pi = 0; pi < 3; pi++) {
+        var f_raw = patchFeats2(imgs[pi], coords[pi][0], coords[pi][1]);
+        var f_sharp = patchFeats2(sharp_maps[pi], coords[pi][0], coords[pi][1]);
+        if (f_raw && f_sharp) pairs.push([f_raw, f_sharp]);
+      }
+      var morph_p = morphCometLikeness(pairs, mm);
+      var avg;
+      if (pairs.length) {
+        var n = pairs.length, ssnr = 0, sarea = 0, soc = 0, sel = 0, snb = 0;
+        for (var pp = 0; pp < n; pp++) {
+          ssnr += pairs[pp][0].snr; sarea += pairs[pp][0]['area_0.35'];
+          soc += pairs[pp][0].outer_core; sel += pairs[pp][0].elong; snb += pairs[pp][0].neighbor;
+        }
+        avg = {
+          comet_likeness: pyRound(morph_p, 3),
+          snr: pyRound(ssnr / n, 2),
+          'area_0.35': pyRound(sarea / n, 1),
+          outer_core: pyRound(soc / n, 3),
+          elong: pyRound(sel / n, 2),
+          neighbor: pyRound(snb / n, 2)
+        };
+      } else {
+        avg = { comet_likeness: pyRound(morph_p, 3), snr: 0, 'area_0.35': 0, outer_core: 0, elong: 0, neighbor: 0 };
+      }
+
+      var gs = groupSimilarities(camera, cos_sun, speed_hr, r_start_2x, quadrant, model);
+      var predicted_group = gs[0], grp_sim = gs[1], grp_scores = gs[2], mix_sim = gs[3];
+
+      var fit = Math.max(0.0, 1.0 - perp / MAX_PERP) * Math.max(0.0, Math.min(1.0, (cosang - MIN_COS_TURN) / 0.05));
+      var f_snr = avg.snr || 0.0;
+      var quality = Math.max(0.0, Math.min(1.0, Math.log10(Math.max(f_snr, 0.1) + 1.0) / 1.8));
+      var score = (20.0 * fit + 8.0 * b_ratio + 8.0 * strength + 12.0 * quality +
+                   18.0 * mix_sim + 14.0 * morph_p + 20.0 * speed_plaus);
+      if (is_star_drift) score *= 0.30;
+      score = Math.max(0.0, Math.min(100.0, score));
+
+      var entry = {
+        score: pyRound(score, 1),
+        cos_sun: pyRound(cos_sun, 2),
+        step_px: pyRound(step_2x, 1),
+        speed_px_hr: pyRound(speed_hr, 1),
+        speed_plausibility: pyRound(speed_plaus, 2),
+        r_start_px: pyRound(r_start_2x, 1),
+        err_px: pyRound(perp * 2.0, 1),
+        star_angle_deg: pyRound(angle_deg, 1),
+        is_star_drift: is_star_drift,
+        predicted_group: predicted_group,
+        group_similarity: pyRound(grp_sim, 3),
+        mixture_similarity: pyRound(mix_sim, 3),
+        group_scores: grp_scores,
+        morphology: avg,
+        components: {
+          fit: pyRound(fit, 3),
+          brightness_consistency: pyRound(b_ratio, 3),
+          strength: pyRound(strength, 3),
+          quality: pyRound(quality, 3),
+          trajectory: pyRound(mix_sim, 3),
+          morphology: pyRound(morph_p, 3),
+          speed_plausibility: pyRound(speed_plaus, 3)
+        },
+        pts_512: [
+          [pyRound(x0, 1), pyRound(y0, 1)],
+          [pyRound(x1, 1), pyRound(y1, 1)],
+          [pyRound(x2, 1), pyRound(y2, 1)]
+        ],
+        pts_orig: [
+          [pyRound(x0 * scale, 0), pyRound(y0 * scale, 0)],
+          [pyRound(x1 * scale, 0), pyRound(y1 * scale, 0)],
+          [pyRound(x2 * scale, 0), pyRound(y2 * scale, 0)]
+        ],
+        pts_1024: [
+          [pyRound(x0 * 2.0, 0), pyRound(y0 * 2.0, 0)],
+          [pyRound(x1 * 2.0, 0), pyRound(y1 * 2.0, 0)],
+          [pyRound(x2 * 2.0, 0), pyRound(y2 * 2.0, 0)]
+        ]
+      };
+      if (is_star_drift) bg_stars.push(entry);
+      else candidates.push(entry);
+    }
+
+    candidates.sort(function (a, b) { return b.score - a.score; });
+    bg_stars.sort(function (a, b) { return b.score - a.score; });
+
+    // Deduplicate nearby candidates (same source tracked twice)
+    var filtered = [];
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var c = candidates[ci];
+      var p0 = c.pts_orig[0];
+      var dup = false;
+      for (var fi = 0; fi < filtered.length; fi++) {
+        var fp0 = filtered[fi].pts_orig[0];
+        if (Math.hypot(p0[0] - fp0[0], p0[1] - fp0[1]) < 16) { dup = true; break; }
+      }
+      if (!dup) filtered.push(c);
+    }
+
+    var confident = [];
+    for (i = 0; i < filtered.length && confident.length < MAX_CANDIDATES; i++) {
+      if (filtered[i].score >= CANDIDATE_MIN_SCORE) confident.push(filtered[i]);
+    }
+    var weak = [];
+    for (i = 0; i < filtered.length; i++) if (filtered[i].score < CANDIDATE_MIN_SCORE) weak.push(filtered[i]);
+    var weak_count = weak.length;
+    var weak_out = [];
+    for (i = 0; i < weak.length && i < MAX_WEAK; i++) {
+      var wc = weak[i];
+      if (wc.score < WEAK_MIN_SCORE) continue;
+      weak_out.push({
+        score: wc.score,
+        speed_px_hr: wc.speed_px_hr,
+        cos_sun: wc.cos_sun,
+        predicted_group: wc.predicted_group,
+        morphology: { comet_likeness: wc.morphology.comet_likeness },
+        pts_orig: wc.pts_orig,
+        pts_1024: wc.pts_1024
+      });
+    }
+
+    // Cross-check against recent normalized Sungrazer reports (1024 UL polylines)
+    for (i = 0; i < confident.length && i < MAX_CANDIDATES; i++) {
+      confident[i].known_match = knownMatch(confident[i], model, camera, orig_size);
+    }
+
+    var reports_checked = ((model || {}).comets || []).length;
+
+    return {
+      ok: true,
+      candidates: confident,
+      weak_candidates: weak_out,
+      weak_count: weak_count,
+      rejected_speed_count: rejected_speed,
+      candidate_cutoff: CANDIDATE_MIN_SCORE,
+      bg_stars: bg_stars.slice(0, 4),
+      reports_checked: reports_checked,
+      learned_count: learned,
+      model_info: modelInfo(model),
+      peak_thresholds: thresholds,
+      frame_gap_assumed_min: ASSUMED_FRAME_GAP_MIN,
+      camera_config: {
+        min_step: pyRound(MIN_STEP, 2),
+        max_step: pyRound(MAX_STEP, 2),
+        min_cos_turn: MIN_COS_TURN,
+        max_perp: MAX_PERP,
+        speed_lo: cfg.speed_lo,
+        speed_hi: cfg.speed_hi
+      }
+    };
+  }
+
+  // ------------------------------------------------------------------------
+  // Sungrazer live report table parser (same fields as the old Flask backend)
+  // ------------------------------------------------------------------------
+  function parseReportsHtml(html) {
+    var reports = [];
+    if (!html) return reports;
+    var rows = html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) || [];
+    for (var r = 0; r < rows.length; r++) {
+      var cols = rows[r].match(/<td[^>]*>[\s\S]*?<\/td>/gi) || [];
+      if (cols.length < 7) continue;
+      var clean = [];
+      for (var c = 0; c < cols.length; c++) {
+        var txt = cols[c].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        clean.push(txt);
+      }
+      var title = clean[0], contributor = clean[1], date_str = clean[2], stype = clean[3];
+      var group = clean[4], cam = clean[5], frames = clean[6];
+      var endorsed = clean.length > 7 ? clean[7] : '';
+      var m = frames.match(/(\d{2}:?\d{2})\s+(\d{1,4})\s+(\d{1,4})/);
+      var fx = m ? parseInt(m[2], 10) : null;
+      var fy = m ? parseInt(m[3], 10) : null;
+      reports.push({
+        title: title,
+        contributor: contributor,
+        date: date_str,
+        type: stype,
+        group: group,
+        camera: cam,
+        frames: frames.slice(0, 120),
+        endorsed: endorsed,
+        x: fx,
+        y: fy
+      });
+    }
+    return reports;
+  }
+
+  return {
+    PEAK_MIN_THR: PEAK_MIN_THR,
+    PEAK_PCTL_K: PEAK_PCTL_K,
+    MAX_PEAKS: MAX_PEAKS,
+    MAX_TRACKS: MAX_TRACKS,
+    MIN_STEP_RATIO: MIN_STEP_RATIO,
+    MAX_STEP_RATIO: MAX_STEP_RATIO,
+    ASSUMED_FRAME_GAP_MIN: ASSUMED_FRAME_GAP_MIN,
+    CANDIDATE_MIN_SCORE: CANDIDATE_MIN_SCORE,
+    WEAK_MIN_SCORE: WEAK_MIN_SCORE,
+    MAX_CANDIDATES: MAX_CANDIDATES,
+    MAX_WEAK: MAX_WEAK,
+    HARD_LO_FACTOR: HARD_LO_FACTOR,
+    HARD_HI_FACTOR: HARD_HI_FACTOR,
+    CAM_FALLBACK: CAM_FALLBACK,
+    modelInfo: modelInfo,
+    camCfg: camCfg,
+    patchFeats2: patchFeats2,
+    morphCometLikeness: morphCometLikeness,
+    speedPlausibility: speedPlausibility,
+    groupSimilarities: groupSimilarities,
+    knownMatch: knownMatch,
+    analyzeFrames: analyzeFrames,
+    parseReportsHtml: parseReportsHtml,
+    pyRound: pyRound
+  };
+});

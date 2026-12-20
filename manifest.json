@@ -1,0 +1,35 @@
+{
+  "id": "./",
+  "name": "SOHO 혜성 AI 탐색기",
+  "short_name": "혜성 AI",
+  "description": "SOHO LASCO C2/C3 연속 사진 3장에서 혜성 후보 궤적과 Sungrazer 좌표를 브라우저에서 바로 분석하는 AI 탐색기",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#080c16",
+  "background_color": "#080c16",
+  "categories": ["science", "utilities", "education"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
