@@ -981,7 +981,9 @@
       return fetch(url, { cache: 'no-store', signal: ctrl.signal }).finally(() => clearTimeout(timer));
     }
     function fmtClock(d) {
-      return d ? d.toLocaleTimeString('ko-KR', { hour12: false }) : '-';
+      if (!d) return '-';
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
     }
     function utcYmd(d) {
       return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
@@ -1073,7 +1075,7 @@
       const parts = [`${cam} 자동모드: ${st.on ? '켜짐' : '꺼짐'}`];
       if (st.lastCheck) parts.push(`마지막 확인 ${fmtClock(st.lastCheck)}`);
       if (st.lastFiles && st.lastFiles.length) parts.push(`불러온 파일: ${st.lastFiles.join(', ')}`);
-      if (st.status) parts.push(`상태: ${st.status}`);
+      if (st.status && (st.on || st.status !== '꺼짐')) parts.push(`상태: ${st.status}`);
       line.textContent = parts.join(' · ');
       line.classList.toggle('on', st.on && !/실패|오류/.test(st.status || ''));
       line.classList.toggle('err', /실패|오류/.test(st.status || ''));
