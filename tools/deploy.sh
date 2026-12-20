@@ -4,7 +4,7 @@
 #   2) main 브랜치를 푸시
 #   3) GitHub Pages (main, /) 활성화 시도
 # 레포 생성은 GitHub App 설치 토큰에 권한(administration)이 없어 거절될 수 있음.
-# 그 경우 사용자가 https://github.com/new 에서 public 레포 soho-comet-ai 를 한 번 만들면
+# 그 경우 사용자가 https://github.com/new 에서 public 레포 soho-comat-ai 를 한 번 만들면
 # 이 스크립트를 다시 실행하면 푸시(contents:write)까지 진행됨.
 set -euo pipefail
 cd "$(dirname "$0")/.."
