@@ -277,6 +277,105 @@
 
     .slot-hint { font-size: 11.5px; color: var(--muted); font-weight: 600; }
 
+    /* Auto mode (NASA latest 3 frames) */
+    .auto-panel {
+      background: rgba(15, 21, 34, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .auto-warning {
+      background: rgba(250, 204, 21, 0.12);
+      border: 1px solid rgba(250, 204, 21, 0.5);
+      color: #fde68a;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+    .auto-warning[hidden] { display: none; }
+
+    .auto-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #e2e8f0;
+    }
+
+    .auto-toggles {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .switch-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #e2e8f0;
+      cursor: pointer;
+      min-height: 44px;
+      user-select: none;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 26px;
+      flex: 0 0 auto;
+    }
+
+    .switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider-track {
+      position: absolute;
+      inset: 0;
+      background: #334155;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      transition: background 0.18s, box-shadow 0.18s;
+    }
+    .slider-track::before {
+      content: '';
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: #f8fafc;
+      transition: transform 0.18s;
+    }
+    .switch input:checked + .slider-track {
+      background: linear-gradient(135deg, #ff5a1f, #f59e0b);
+      box-shadow: 0 0 14px rgba(255, 90, 31, 0.35);
+    }
+    .switch input:checked + .slider-track::before { transform: translateX(20px); }
+    .switch input:focus-visible + .slider-track { outline: 2px solid #38bdf8; outline-offset: 2px; }
+
+    .auto-line {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.5;
+      word-break: break-all;
+    }
+    .auto-line.on { color: #7dd3fc; }
+    .auto-line.err { color: #fca5a5; }
+
     .btn-row {
       display: grid;
       grid-template-columns: 1fr 1.6fr;
@@ -496,6 +595,23 @@
         </div>
       </div>
 
+      <div class="auto-panel">
+        <div class="auto-warning" id="autoWarning" hidden>⚠️ C2와 C3 자동모드를 동시에 켜면 네트워크/분석 부하가 커지고 결과가 서로 덮어씌워질 수 있어요. 한 번에 하나씩 켜는 걸 추천해요!</div>
+        <div class="auto-title">🤖 자동모드 · NASA 최신 3장 자동 불러오기·분석 (90~120초마다 새 사진 확인)</div>
+        <div class="auto-toggles">
+          <label class="switch-label">
+            <span class="switch"><input type="checkbox" id="autoC2" /><span class="slider-track"></span></span>
+            <span>C2 자동모드</span>
+          </label>
+          <label class="switch-label">
+            <span class="switch"><input type="checkbox" id="autoC3" /><span class="slider-track"></span></span>
+            <span>C3 자동모드</span>
+          </label>
+        </div>
+        <div class="auto-line" id="autoLineC2">C2 자동모드: 꺼짐</div>
+        <div class="auto-line" id="autoLineC3">C3 자동모드: 꺼짐</div>
+      </div>
+
       <div class="btn-row">
         <div class="btn btn-sub multi-wrap">
           <span>3장 한번에 고르기</span>
@@ -654,33 +770,36 @@
       return gray;
     }
 
+    // Put a loaded Image into slot idx: 512 gray analysis frame + preview + file name tooltip.
+    function applyLoadedImage(img, idx, name) {
+      origSize = Math.max(img.width, img.height) >= 800 ? 1024 : 512;
+      loadedImgs[idx] = img;
+      grayFrames[idx] = imageToGray512(img);
+      const off = document.createElement('canvas');
+      off.width = 512;
+      off.height = 512;
+      const octx = off.getContext('2d');
+      octx.drawImage(img, 0, 0, 512, 512);
+      compressedB64[idx] = off.toDataURL('image/jpeg', 0.78);
+
+      const slot = document.getElementById('slot' + idx);
+      slot.classList.add('filled');
+      if (name) slot.title = name;
+      let prev = slot.querySelector('img');
+      if (!prev) {
+        prev = document.createElement('img');
+        slot.appendChild(prev);
+      }
+      prev.src = compressedB64[idx];
+      checkReady();
+    }
+
     function readImageFile(file, idx) {
       return new Promise((resolve) => {
         const reader = new FileReader();
         reader.onload = () => {
           const img = new Image();
-          img.onload = () => {
-            origSize = Math.max(img.width, img.height) >= 800 ? 1024 : 512;
-            loadedImgs[idx] = img;
-            grayFrames[idx] = imageToGray512(img);
-            const off = document.createElement('canvas');
-            off.width = 512;
-            off.height = 512;
-            const octx = off.getContext('2d');
-            octx.drawImage(img, 0, 0, 512, 512);
-            compressedB64[idx] = off.toDataURL('image/jpeg', 0.78);
-
-            const slot = document.getElementById('slot' + idx);
-            slot.classList.add('filled');
-            let prev = slot.querySelector('img');
-            if (!prev) {
-              prev = document.createElement('img');
-              slot.appendChild(prev);
-            }
-            prev.src = compressedB64[idx];
-            checkReady();
-            resolve();
-          };
+          img.onload = () => { applyLoadedImage(img, idx, file.name || ''); resolve(); };
           img.onerror = () => resolve();
           img.src = reader.result;
         };
@@ -780,43 +899,266 @@
       e.target.textContent = playing ? '⏸ 일시정지' : '▶ 재생';
     });
 
-    analyzeBtn.addEventListener('click', async () => {
-      analyzeBtn.disabled = true;
-      analyzeBtn.textContent = '🔭 AI 정밀 스캔 중...';
-      try {
-        if (!grayFrames[0] || !grayFrames[1] || !grayFrames[2]) throw new Error('사진을 정확히 3장 올려주세요.');
-        await new Promise((r) => setTimeout(r, 20)); // let the button repaint before the synchronous scan
-        const model = await loadModel();
-        const data = SohoCometEngine.analyzeFrames(grayFrames, camera, origSize, model);
+    // Run the JS engine on the current 3 slots and paint the results. (No DOM-free caller expected.)
+    async function runAnalysis() {
+      if (!grayFrames[0] || !grayFrames[1] || !grayFrames[2]) throw new Error('사진을 정확히 3장 올려주세요.');
+      const model = await loadModel();
+      const data = SohoCometEngine.analyzeFrames(grayFrames, camera, origSize, model);
 
-        lastResult = data;
-        viewerPanel.classList.add('show');
-        resultPanel.classList.add('show');
-        playing = true;
-        document.getElementById('playToggle').textContent = '⏸ 일시정지';
-        curFrame = 0;
-        drawFrame();
-        startBlink();
+      lastResult = data;
+      viewerPanel.classList.add('show');
+      resultPanel.classList.add('show');
+      playing = true;
+      document.getElementById('playToggle').textContent = '⏸ 일시정지';
+      curFrame = 0;
+      drawFrame();
+      startBlink();
 
-        const cands = data.candidates || [];
-        const stars = data.bg_stars || [];
-        const weak = data.weak_candidates || [];
-        const weakCount = data.weak_count || 0;
-        const rejSpeed = data.rejected_speed_count || 0;
-        const cutoff = data.candidate_cutoff || 70;
-        updateLearnedBadge(data.learned_count, data.model_info);
-        statusSummary.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김`;
-        reportsCheckedTxt.textContent = `최근 기등록 ${data.reports_checked || 0}건 대조 · 표시 기준 ${cutoff}점`;
+      const cands = data.candidates || [];
+      const stars = data.bg_stars || [];
+      const weak = data.weak_candidates || [];
+      const weakCount = data.weak_count || 0;
+      const rejSpeed = data.rejected_speed_count || 0;
+      const cutoff = data.candidate_cutoff || 70;
+      updateLearnedBadge(data.learned_count, data.model_info);
+      statusSummary.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김`;
+      reportsCheckedTxt.textContent = `최근 기등록 ${data.reports_checked || 0}건 대조 · 표시 기준 ${cutoff}점`;
 
-        renderCandidates(cands, stars, weak, weakCount, rejSpeed, cutoff);
-      } catch (err) {
-        resultPanel.classList.add('show');
-        candList.innerHTML = `<div class="empty-msg">오류: ${esc(err.message)}</div>`;
-      } finally {
-        analyzeBtn.disabled = false;
-        analyzeBtn.textContent = '☄️ AI 혜성 분석 시작';
-      }
+      renderCandidates(cands, stars, weak, weakCount, rejSpeed, cutoff);
+      return data;
+    }
+
+    // All manual and automatic analyses share one queue so C2/C3 auto runs never interleave.
+    let opChain = Promise.resolve();
+
+    analyzeBtn.addEventListener('click', () => {
+      opChain = opChain.then(async () => {
+        analyzeBtn.disabled = true;
+        analyzeBtn.textContent = '🔭 AI 정밀 스캔 중...';
+        try {
+          await new Promise((r) => setTimeout(r, 20)); // let the button repaint before the synchronous scan
+          await runAnalysis();
+        } catch (err) {
+          resultPanel.classList.add('show');
+          candList.innerHTML = `<div class="empty-msg">오류: ${esc(err.message)}</div>`;
+        } finally {
+          analyzeBtn.disabled = !(grayFrames[0] && grayFrames[1] && grayFrames[2]);
+          analyzeBtn.textContent = '☄️ AI 혜성 분석 시작';
+        }
+      }).catch(() => {});
     });
+
+    // ------------------------------------------------------------------
+    // Auto mode: pull the latest three *_1024.jpg files from the NASA SOHO archive
+    // (today UTC, falling back to yesterday UTC if today has fewer than 3),
+    // put them into slots 1-3 and run the analysis. Re-checks every 100 s.
+    // ------------------------------------------------------------------
+    const AUTO_INTERVAL_MS = 100000; // between 90 s and 120 s
+    const NASA_BASE = 'https://soho.nascom.nasa.gov/data/REPROCESSING/Completed';
+    const AUTO_STATE = {
+      C2: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐' },
+      C3: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐' }
+    };
+    // Directory listing routes: direct -> r.jina.ai (rendered text listing) -> public relays
+    const DIR_SOURCES = [
+      { make: (u) => u, timeout: 5000 },
+      { make: (u) => 'https://r.jina.ai/' + u, timeout: 13000 },
+      { make: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u), timeout: 7000 },
+      { make: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u), timeout: 7000 }
+    ];
+    // JPEG binary routes: direct -> weserv/wsrv image CDN (CORS *) -> public relays
+    const IMG_SOURCES = [
+      { make: (u) => u, timeout: 15000 },
+      { make: (u) => 'https://images.weserv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//, '')), timeout: 25000 },
+      { make: (u) => 'https://wsrv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//, '')), timeout: 25000 },
+      { make: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u), timeout: 20000 },
+      { make: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u), timeout: 15000 }
+    ];
+
+    function fetchWithTimeout(url, ms) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
+      return fetch(url, { cache: 'no-store', signal: ctrl.signal }).finally(() => clearTimeout(timer));
+    }
+    function fmtClock(d) {
+      return d ? d.toLocaleTimeString('ko-KR', { hour12: false }) : '-';
+    }
+    function utcYmd(d) {
+      return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
+    }
+    function nasaDayUrl(camLower, ymd) {
+      return `${NASA_BASE}/${ymd.slice(0, 4)}/${camLower}/${ymd}/`;
+    }
+    function nasaImageUrl(camLower, name) {
+      const ymd = name.slice(0, 8);
+      return `${NASA_BASE}/${ymd.slice(0, 4)}/${camLower}/${ymd}/${name}`;
+    }
+    function parseSohoFileNames(text) {
+      const set = new Set();
+      const re = /([0-9A-Za-z_-]+_1024\.jpg)/g;
+      let m;
+      while ((m = re.exec(text)) !== null) set.add(m[1]);
+      return Array.from(set).sort();
+    }
+
+    function setCamera(cam) {
+      camera = cam;
+      document.querySelectorAll('#camGroup .seg-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.cam === cam);
+      });
+    }
+
+    async function fetchNasaDayList(camLower, ymd) {
+      const url = nasaDayUrl(camLower, ymd);
+      for (const src of DIR_SOURCES) {
+        try {
+          const res = await fetchWithTimeout(src.make(url), src.timeout);
+          if (!res.ok) continue;
+          const text = await res.text();
+          const names = parseSohoFileNames(text);
+          if (names.length) return names;
+        } catch (e) { /* try next route */ }
+      }
+      throw new Error('NASA 폴더 목록을 불러오지 못했습니다');
+    }
+
+    async function fetchLatestNasaNames(cam) {
+      const camLower = cam.toLowerCase();
+      const now = new Date();
+      const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      const yest = new Date(today.getTime() - 86400000);
+      let names = [];
+      try { names = await fetchNasaDayList(camLower, utcYmd(today)); } catch (e) { names = []; }
+      if (names.length < 3) {
+        const prev = await fetchNasaDayList(camLower, utcYmd(yest));
+        names = prev.concat(names);
+      }
+      names = Array.from(new Set(names)).sort();
+      if (names.length < 3) throw new Error('최신 사진이 아직 3장이 되지 않았습니다');
+      return names.slice(-3);
+    }
+
+    async function loadRemoteImage(url) {
+      let lastErr = null;
+      for (const src of IMG_SOURCES) {
+        try {
+          const res = await fetchWithTimeout(src.make(url), src.timeout);
+          if (!res.ok) { lastErr = new Error('HTTP ' + res.status); continue; }
+          const blob = await res.blob();
+          if (blob.size < 1000) { lastErr = new Error('빈 응답'); continue; }
+          if (blob.type && !/^image\//.test(blob.type) && blob.type !== 'application/octet-stream') {
+            lastErr = new Error('이미지 아님 (' + blob.type + ')');
+            continue;
+          }
+          const objUrl = URL.createObjectURL(blob);
+          try {
+            return await new Promise((resolve, reject) => {
+              const im = new Image();
+              im.onload = () => resolve(im);
+              im.onerror = () => reject(new Error('이미지 디코딩 실패'));
+              im.src = objUrl;
+            });
+          } finally {
+            URL.revokeObjectURL(objUrl);
+          }
+        } catch (e) { lastErr = e; }
+      }
+      throw lastErr || new Error('사진 다운로드 실패');
+    }
+
+    function renderAutoUI(cam) {
+      const st = AUTO_STATE[cam];
+      const line = document.getElementById('autoLine' + cam);
+      if (!line) return;
+      const parts = [`${cam} 자동모드: ${st.on ? '켜짐' : '꺼짐'}`];
+      if (st.lastCheck) parts.push(`마지막 확인 ${fmtClock(st.lastCheck)}`);
+      if (st.lastFiles && st.lastFiles.length) parts.push(`불러온 파일: ${st.lastFiles.join(', ')}`);
+      if (st.status) parts.push(`상태: ${st.status}`);
+      line.textContent = parts.join(' · ');
+      line.classList.toggle('on', st.on && !/실패|오류/.test(st.status || ''));
+      line.classList.toggle('err', /실패|오류/.test(st.status || ''));
+    }
+
+    function renderAutoWarning() {
+      const warn = document.getElementById('autoWarning');
+      if (warn) warn.hidden = !(AUTO_STATE.C2.on && AUTO_STATE.C3.on);
+    }
+
+    async function autoCheck(cam) {
+      const st = AUTO_STATE[cam];
+      if (!st.on || st.busy) return;
+      st.busy = true;
+      const camLower = cam.toLowerCase();
+      st.lastCheck = new Date();
+      st.status = 'NASA 최신 사진 확인 중…';
+      renderAutoUI(cam);
+      try {
+        const names = await fetchLatestNasaNames(cam);
+        const key = names.join('|');
+        if (key === st.lastKey) {
+          st.status = '변화 없음 · 최신 3장 그대로 (재분석 생략)';
+          renderAutoUI(cam);
+          return;
+        }
+        st.status = `새 사진 3장 내려받는 중… (${names[2]})`;
+        renderAutoUI(cam);
+        const imgs = [];
+        for (let i = 0; i < 3; i++) {
+          const img = await loadRemoteImage(nasaImageUrl(camLower, names[i]));
+          if (!st.on) return; // switched off while downloading
+          imgs.push(img);
+        }
+        setCamera(cam);
+        for (let i = 0; i < 3; i++) applyLoadedImage(imgs[i], i, names[i]);
+        st.status = '분석 중…';
+        renderAutoUI(cam);
+        const data = await runAnalysis();
+        st.lastKey = key;
+        st.lastFiles = names.slice();
+        st.lastCheck = new Date();
+        st.status = `분석 완료 · 확실 후보 ${(data.candidates || []).length}개 · 배경별 ${(data.bg_stars || []).length}개`;
+        renderAutoUI(cam);
+      } catch (err) {
+        st.status = '확인 실패: ' + (err && err.message ? err.message : String(err));
+        renderAutoUI(cam);
+      } finally {
+        st.busy = false;
+      }
+    }
+
+    function enqueueAuto(cam) {
+      opChain = opChain.then(() => autoCheck(cam)).catch(() => {});
+      return opChain;
+    }
+
+    function setupAutoToggle(cam, inputId) {
+      const el = document.getElementById(inputId);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        const st = AUTO_STATE[cam];
+        st.on = el.checked;
+        if (st.on) {
+          st.status = '자동모드 켜짐 · 첫 확인 준비 중…';
+          renderAutoUI(cam);
+          enqueueAuto(cam);
+          if (st.timer) clearInterval(st.timer);
+          st.timer = setInterval(() => {
+            if (AUTO_STATE[cam].on) enqueueAuto(cam);
+          }, AUTO_INTERVAL_MS);
+        } else {
+          if (st.timer) clearInterval(st.timer);
+          st.timer = null;
+          st.status = '꺼짐';
+          renderAutoUI(cam);
+        }
+        renderAutoWarning();
+      });
+    }
+    setupAutoToggle('C2', 'autoC2');
+    setupAutoToggle('C3', 'autoC3');
+    renderAutoUI('C2');
+    renderAutoUI('C3');
+
 
     function esc(s) {
       return String(s === undefined || s === null ? '' : s)
@@ -921,13 +1263,7 @@ ${ptsText}${pts1024Txt}</div>
       { make: (u) => 'https://corsproxy.io/?url=' + encodeURIComponent(u), mode: 'html', timeout: 6000 }
     ];
 
-    function fetchWithTimeout(url, ms) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), ms);
-      return fetch(url, { cache: 'no-store', signal: ctrl.signal }).finally(() => clearTimeout(timer));
-    }
-
-    async function fetchSungrazerReports() {
+        async function fetchSungrazerReports() {
       for (const src of REPORT_SOURCES) {
         try {
           const res = await fetchWithTimeout(src.make(SUNGRAZER_REPORTS_URL), src.timeout);
