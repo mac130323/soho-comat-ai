@@ -62,7 +62,7 @@ python3 tests/run_engine_js.py  # JS ↔ Python 비교 (tolerance 1e-9)
 
 ## 배포
 
-정적 호스팅이면 어디든(예: GitHub Pages `main` 브랜치 `/`) 그대로 올리면 됩니다. 서비스 워커는 `./` 기준 상대경로라 하위 경로(`https://<user>.github.io/soho-comet-ai/`)에서도 동작합니다.
+정적 호스팅이면 어디든(예: GitHub Pages `main` 브랜치 `/`) 그대로 올리면 됩니다. 서비스 워커는 `./` 기준 상대경로라 하위 경로(`https://mac130323.github.io/soho-comat-ai/`)에서도 동작합니다.
 
 - `tools/deploy.sh`: 레포 생성 → `main` 푸시 → GitHub Pages 활성화(`main`, `/`) → 빌드 상태 확인까지 한 번에 합니다.
-- Pickle GitHub App 설치 토큰에는 `contents:write` 등은 있으나 레포 생성/Pages 권한이 없어, 최초 레포 생성(`createRepository`)과 Pages 활성화 API는 거절될 수 있습니다. 그때는 사용자가 `https://github.com/new` 에서 public 레포 `soho-comet-ai` 를 만들고, Pages는 Settings → Pages → Deploy from a branch → `main` / (root) 에서 한 번 켜면 됩니다.
+- Pickle GitHub App 설치 토큰에는 `contents:write` 등은 있으나 레포 생성/Pages 권한이 없어, 최초 레포 생성(`createRepository`)과 Pages 활성화 API는 거절될 수 있습니다. 그때는 사용자가 `https://github.com/new` 에서 public 레포 `soho-comat-ai` 를 만들고, Pages는 Settings → Pages → Deploy from a branch → `main` / (root) 에서 한 번 켜면 됩니다.
