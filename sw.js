@@ -2,7 +2,7 @@
  * Precache: index.html, engine.js, comet_model.json, manifest.json, icons.
  * Only same-origin GET requests are handled; NASA SOHO / Sungrazer / CORS relays go straight to the network.
  */
-const CACHE_NAME = 'soho-comet-ai-shell-v1';
+const CACHE_NAME = 'soho-comet-ai-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',
