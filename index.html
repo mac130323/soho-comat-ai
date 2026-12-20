@@ -383,6 +383,66 @@
     .auto-line.on { color: #7dd3fc; }
     .auto-line.err { color: #fca5a5; }
 
+    /* Independent auto-mode result cards (C2 / C3) */
+    .auto-result-panel { border-width: 1.5px; }
+    .auto-result-panel.c2 { border-color: rgba(255, 90, 31, 0.42); }
+    .auto-result-panel.c3 { border-color: rgba(56, 189, 248, 0.42); }
+    .auto-result-panel.c2 .sec-title { color: #fdba74; }
+    .auto-result-panel.c3 .sec-title { color: #7dd3fc; }
+    .auto-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .auto-badge.live {
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+    .auto-files {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+    .auto-files .auto-file-row { display: flex; flex-wrap: wrap; gap: 2px 7px; align-items: baseline; word-break: break-all; }
+    .auto-files .auto-file-idx { color: var(--muted); flex: 0 0 auto; }
+    .auto-files .auto-file-time { color: #7dd3fc; }
+    .auto-files .auto-files-empty {
+      color: var(--muted);
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .auto-viewer { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+    .auto-viewer[hidden] { display: none; }
+    .auto-canvas-box {
+      position: relative;
+      width: 100%;
+      max-width: 240px;
+      aspect-ratio: 1 / 1;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid var(--border);
+    }
+    .auto-canvas-box canvas { width: 100%; height: 100%; display: block; }
+    .auto-viewer .blink-controls { width: 100%; max-width: 240px; }
+    .auto-summary { font-size: 12px; font-weight: 700; color: #e2e8f0; line-height: 1.5; }
+    .auto-summary.muted { color: var(--muted); font-weight: 600; }
+    .auto-meta { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: var(--muted); line-height: 1.45; }
+    .auto-meta:empty { display: none; }
+    .auto-result-panel .cand-list:empty { display: none; }
+
     .btn-row {
       display: grid;
       grid-template-columns: 1fr 1.6fr;
@@ -603,7 +663,7 @@
       </div>
 
       <div class="auto-panel">
-        <div class="auto-warning" id="autoWarning" hidden>⚠️ C2와 C3 자동모드를 동시에 켜면 네트워크/분석 부하가 커지고 결과가 서로 덮어씌워질 수 있어요. 한 번에 하나씩 켜는 걸 추천해요!</div>
+        <div class="auto-warning" id="autoWarning" hidden>⚡ C2·C3 동시 자동 감시 중 — 네트워크 사용량이 늘어나지만 C2와 C3 결과는 아래에 각각 따로 표시돼요!</div>
         <div class="auto-title">🤖 자동모드 · NASA 최신 3장 자동 불러오기·분석 (90~120초마다 새 사진 확인)</div>
         <div class="auto-toggles">
           <label class="switch-label">
@@ -672,6 +732,61 @@
       <div class="cand-list" id="candList"></div>
     </section>
 
+    <!-- 3-B. Independent auto-mode result cards (C2 / C3) -->
+    <section class="panel auto-result-panel c2" id="autoPanelC2" data-cam="C2">
+      <div class="row-between">
+        <span class="sec-title">📡 C2 실시간 감시 결과</span>
+        <span class="auto-badge" id="autoBadgeC2">대기 중</span>
+      </div>
+      <div class="auto-files" id="autoFilesC2">
+        <div class="auto-files-empty">C2 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>
+      </div>
+      <div class="auto-viewer" id="autoViewerC2" hidden>
+        <div class="auto-canvas-box">
+          <canvas id="autoCanvasC2" width="512" height="512"></canvas>
+          <div class="frame-pill" id="autoFramePillC2">Frame 1 / 3</div>
+        </div>
+        <div class="blink-controls">
+          <div class="seg-group" id="autoFrameSelectC2">
+            <button class="seg-btn active" data-f="0" type="button">1번</button>
+            <button class="seg-btn" data-f="1" type="button">2번</button>
+            <button class="seg-btn" data-f="2" type="button">3번</button>
+          </div>
+          <button class="seg-btn active" id="autoPlayC2" type="button" style="background:#1e293b; color:#fff; padding:0 12px;">⏸ 일시정지</button>
+        </div>
+      </div>
+      <div class="auto-summary muted" id="autoSummaryC2">C2 자동모드를 켜면 여기에 C2만의 분석 결과가 따로 표시돼요.</div>
+      <div class="auto-meta" id="autoMetaC2"></div>
+      <div class="cand-list" id="autoCandListC2"></div>
+    </section>
+
+    <section class="panel auto-result-panel c3" id="autoPanelC3" data-cam="C3">
+      <div class="row-between">
+        <span class="sec-title">📡 C3 실시간 감시 결과</span>
+        <span class="auto-badge" id="autoBadgeC3">대기 중</span>
+      </div>
+      <div class="auto-files" id="autoFilesC3">
+        <div class="auto-files-empty">C3 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>
+      </div>
+      <div class="auto-viewer" id="autoViewerC3" hidden>
+        <div class="auto-canvas-box">
+          <canvas id="autoCanvasC3" width="512" height="512"></canvas>
+          <div class="frame-pill" id="autoFramePillC3">Frame 1 / 3</div>
+        </div>
+        <div class="blink-controls">
+          <div class="seg-group" id="autoFrameSelectC3">
+            <button class="seg-btn active" data-f="0" type="button">1번</button>
+            <button class="seg-btn" data-f="1" type="button">2번</button>
+            <button class="seg-btn" data-f="2" type="button">3번</button>
+          </div>
+          <button class="seg-btn active" id="autoPlayC3" type="button" style="background:#1e293b; color:#fff; padding:0 12px;">⏸ 일시정지</button>
+        </div>
+      </div>
+      <div class="auto-summary muted" id="autoSummaryC3">C3 자동모드를 켜면 여기에 C3만의 분석 결과가 따로 표시돼요.</div>
+      <div class="auto-meta" id="autoMetaC3"></div>
+      <div class="cand-list" id="autoCandListC3"></div>
+    </section>
+
     <!-- 4. Live Recent Registered Reports -->
     <section class="panel">
       <div class="row-between">
@@ -702,28 +817,58 @@
       document.getElementById('linkC3').href = `https://soho.nascom.nasa.gov/data/REPROCESSING/Completed/${y}/c3/${ymd}/`;
     })();
 
-    let camera = 'C2';
-    const rawFiles = [null, null, null];
-    const loadedImgs = [null, null, null];
-    const grayFrames = [null, null, null];
-    const compressedB64 = [null, null, null];
-    let origSize = 1024;
+    let camera = 'C2'; // camera selected for manual upload analysis
 
     let cometModel = null;
-    let lastResult = null;
-    let curFrame = 0;
-    let playing = true;
-    let blinkTimer = null;
+
+    // A view bundles everything that owns its own blink canvas, result list and state.
+    // Manual upload analysis uses `manualView`; C2/C3 auto mode each own a separate autoView,
+    // so C2 and C3 results (and the manual result) can never overwrite one another.
+    function makeView(cfg) {
+      return {
+        kind: cfg.kind,
+        cam: cfg.cam || 'C2',
+        panelEl: cfg.panelEl || null,
+        viewerEl: cfg.viewerEl || null,
+        resultEl: cfg.resultEl || null,
+        canvas: cfg.canvas || null,
+        ctx: cfg.canvas ? cfg.canvas.getContext('2d') : null,
+        framePill: cfg.framePill || null,
+        frameSelect: cfg.frameSelect || null,
+        playBtn: cfg.playBtn || null,
+        candList: cfg.candList || null,
+        statusEl: cfg.statusEl || null,
+        metaEl: cfg.metaEl || null,
+        filesEl: cfg.filesEl || null,
+        badgeEl: cfg.badgeEl || null,
+        summaryEl: cfg.summaryEl || null,
+        origSize: 1024,
+        loadedImgs: [null, null, null],
+        grayFrames: [null, null, null],
+        compressedB64: [null, null, null],
+        names: ['', '', ''],
+        lastResult: null,
+        curFrame: 0,
+        playing: true,
+        blinkTimer: null
+      };
+    }
+
+    const manualView = makeView({
+      kind: 'manual',
+      cam: 'C2',
+      viewerEl: document.getElementById('viewerPanel'),
+      resultEl: document.getElementById('resultPanel'),
+      canvas: document.getElementById('blinkCanvas'),
+      framePill: document.getElementById('framePill'),
+      frameSelect: document.getElementById('frameSelect'),
+      playBtn: document.getElementById('playToggle'),
+      candList: document.getElementById('candList'),
+      statusEl: document.getElementById('statusSummary'),
+      metaEl: document.getElementById('reportsCheckedTxt')
+    });
 
     const analyzeBtn = document.getElementById('analyzeBtn');
-    const viewerPanel = document.getElementById('viewerPanel');
-    const resultPanel = document.getElementById('resultPanel');
-    const blinkCanvas = document.getElementById('blinkCanvas');
-    const ctx = blinkCanvas.getContext('2d');
-    const framePill = document.getElementById('framePill');
-    const candList = document.getElementById('candList');
-    const statusSummary = document.getElementById('statusSummary');
-    const reportsCheckedTxt = document.getElementById('reportsCheckedTxt');
     const recentReportsList = document.getElementById('recentReportsList');
     const learnedBadge = document.getElementById('learnedBadge');
 
@@ -782,28 +927,35 @@
       return gray;
     }
 
-    // Put a loaded Image into slot idx: 512 gray analysis frame + preview + file name tooltip.
-    function applyLoadedImage(img, idx, name) {
-      origSize = Math.max(img.width, img.height) >= 800 ? 1024 : 512;
-      loadedImgs[idx] = img;
-      grayFrames[idx] = imageToGray512(img);
+    // Put a loaded Image into a view's slot idx: 512 gray analysis frame + (manual) preview + file name.
+    function applyImageToView(view, img, idx, name) {
+      view.origSize = Math.max(img.width, img.height) >= 800 ? 1024 : 512;
+      view.loadedImgs[idx] = img;
+      view.names[idx] = name || '';
+      view.grayFrames[idx] = imageToGray512(img);
       const off = document.createElement('canvas');
       off.width = 512;
       off.height = 512;
       const octx = off.getContext('2d');
       octx.drawImage(img, 0, 0, 512, 512);
-      compressedB64[idx] = off.toDataURL('image/jpeg', 0.78);
+      view.compressedB64[idx] = off.toDataURL('image/jpeg', 0.78);
 
-      const slot = document.getElementById('slot' + idx);
-      slot.classList.add('filled');
-      if (name) slot.title = name;
-      let prev = slot.querySelector('img');
-      if (!prev) {
-        prev = document.createElement('img');
-        slot.appendChild(prev);
+      if (view.kind === 'manual') {
+        const slot = document.getElementById('slot' + idx);
+        slot.classList.add('filled');
+        if (name) slot.title = name;
+        let prev = slot.querySelector('img');
+        if (!prev) {
+          prev = document.createElement('img');
+          slot.appendChild(prev);
+        }
+        prev.src = view.compressedB64[idx];
+        checkReady();
       }
-      prev.src = compressedB64[idx];
-      checkReady();
+    }
+
+    function applyLoadedImage(img, idx, name) {
+      applyImageToView(manualView, img, idx, name);
     }
 
     function readImageFile(file, idx) {
@@ -821,7 +973,7 @@
     }
 
     function checkReady() {
-      analyzeBtn.disabled = !(grayFrames[0] && grayFrames[1] && grayFrames[2]);
+      analyzeBtn.disabled = !(manualView.grayFrames[0] && manualView.grayFrames[1] && manualView.grayFrames[2]);
     }
 
     document.querySelectorAll('.slot input[type="file"]').forEach(inp => {
@@ -840,19 +992,20 @@
       e.target.value = '';
     });
 
-    function drawFrame() {
-      if (!loadedImgs[curFrame]) return;
+    function drawViewFrame(view) {
+      const ctx = view.ctx;
+      if (!ctx || !view.loadedImgs[view.curFrame]) return;
       ctx.clearRect(0, 0, 512, 512);
-      ctx.drawImage(loadedImgs[curFrame], 0, 0, 512, 512);
-      framePill.textContent = `Frame ${curFrame + 1} / 3`;
+      ctx.drawImage(view.loadedImgs[view.curFrame], 0, 0, 512, 512);
+      view.framePill.textContent = `Frame ${view.curFrame + 1} / 3`;
 
-      document.querySelectorAll('#frameSelect .seg-btn').forEach(b => {
-        b.classList.toggle('active', Number(b.dataset.f) === curFrame);
+      view.frameSelect.querySelectorAll('.seg-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.f) === view.curFrame);
       });
 
-      if (lastResult) {
+      if (view.lastResult) {
         // Draw candidates
-        (lastResult.candidates || []).forEach((c, idx) => {
+        (view.lastResult.candidates || []).forEach((c, idx) => {
           const pts = c.pts_512;
           ctx.save();
           ctx.strokeStyle = c.known_match ? '#facc15' : '#22c55e';
@@ -863,7 +1016,7 @@
           ctx.lineTo(pts[2][0], pts[2][1]);
           ctx.stroke();
 
-          const [px, py] = pts[curFrame];
+          const [px, py] = pts[view.curFrame];
           ctx.setLineDash([]);
           ctx.beginPath();
           ctx.arc(px, py, 14, 0, Math.PI * 2);
@@ -875,8 +1028,8 @@
         });
 
         // Draw filtered background stars subtly
-        (lastResult.bg_stars || []).forEach((s) => {
-          const [px, py] = s.pts_512[curFrame];
+        (view.lastResult.bg_stars || []).forEach((s) => {
+          const [px, py] = s.pts_512[view.curFrame];
           ctx.save();
           ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
           ctx.lineWidth = 1.2;
@@ -888,43 +1041,53 @@
       }
     }
 
-    function startBlink() {
-      clearInterval(blinkTimer);
-      blinkTimer = setInterval(() => {
-        if (!playing) return;
-        curFrame = (curFrame + 1) % 3;
-        drawFrame();
+    function drawFrame() { drawViewFrame(manualView); }
+
+    function startViewBlink(view) {
+      clearInterval(view.blinkTimer);
+      view.blinkTimer = setInterval(() => {
+        if (!view.playing) return;
+        view.curFrame = (view.curFrame + 1) % 3;
+        drawViewFrame(view);
       }, 380);
     }
 
-    document.getElementById('frameSelect').addEventListener('click', (e) => {
-      const btn = e.target.closest('.seg-btn');
-      if (!btn) return;
-      playing = false;
-      document.getElementById('playToggle').textContent = '▶ 재생';
-      curFrame = Number(btn.dataset.f);
-      drawFrame();
-    });
+    function startBlink() { startViewBlink(manualView); }
 
-    document.getElementById('playToggle').addEventListener('click', (e) => {
-      playing = !playing;
-      e.target.textContent = playing ? '⏸ 일시정지' : '▶ 재생';
-    });
+    // Frame select + play/pause controls work per view (manual + C2 auto + C3 auto).
+    function setupViewControls(view) {
+      if (!view.frameSelect || !view.playBtn) return;
+      view.frameSelect.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        view.playing = false;
+        view.playBtn.textContent = '▶ 재생';
+        view.curFrame = Number(btn.dataset.f);
+        drawViewFrame(view);
+      });
+      view.playBtn.addEventListener('click', () => {
+        view.playing = !view.playing;
+        view.playBtn.textContent = view.playing ? '⏸ 일시정지' : '▶ 재생';
+      });
+    }
+    setupViewControls(manualView);
 
-    // Run the JS engine on the current 3 slots and paint the results. (No DOM-free caller expected.)
-    async function runAnalysis() {
-      if (!grayFrames[0] || !grayFrames[1] || !grayFrames[2]) throw new Error('사진을 정확히 3장 올려주세요.');
-      const model = await loadModel();
-      const data = SohoCometEngine.analyzeFrames(grayFrames, camera, origSize, model);
+    // Paint one view's analysis result into that view's own canvas/result list only.
+    function applyResultToView(view, data) {
+      view.lastResult = data;
 
-      lastResult = data;
-      viewerPanel.classList.add('show');
-      resultPanel.classList.add('show');
-      playing = true;
-      document.getElementById('playToggle').textContent = '⏸ 일시정지';
-      curFrame = 0;
-      drawFrame();
-      startBlink();
+      if (view.kind === 'manual') {
+        view.viewerEl.classList.add('show');
+        view.resultEl.classList.add('show');
+      } else {
+        if (view.viewerEl) view.viewerEl.hidden = false;
+        if (view.panelEl) view.panelEl.classList.add('has-result');
+      }
+      view.playing = true;
+      if (view.playBtn) view.playBtn.textContent = '⏸ 일시정지';
+      view.curFrame = 0;
+      drawViewFrame(view);
+      startViewBlink(view);
 
       const cands = data.candidates || [];
       const stars = data.bg_stars || [];
@@ -933,11 +1096,31 @@
       const rejSpeed = data.rejected_speed_count || 0;
       const cutoff = data.candidate_cutoff || 70;
       updateLearnedBadge(data.learned_count, data.model_info);
-      statusSummary.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김`;
-      reportsCheckedTxt.textContent = `최근 기등록 ${data.reports_checked || 0}건 대조 · 표시 기준 ${cutoff}점`;
+      const metaBase = `최근 기등록 ${data.reports_checked || 0}건 대조 · 표시 기준 ${cutoff}점`;
 
-      renderCandidates(cands, stars, weak, weakCount, rejSpeed, cutoff);
+      if (view.kind === 'manual') {
+        view.statusEl.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김`;
+        view.metaEl.textContent = metaBase;
+      } else {
+        if (view.summaryEl) {
+          view.summaryEl.textContent = `확실 후보 ${cands.length}개 (${cutoff}점+) · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김 · 비정상 속도 ${rejSpeed}개 제외`;
+          view.summaryEl.classList.remove('muted');
+        }
+        if (view.metaEl) view.metaEl.textContent = `${metaBase} · 분석 시각 ${fmtClock(new Date())}`;
+      }
+
+      renderCandidates(view.candList, view.cam, view.origSize, cands, stars, weak, weakCount, rejSpeed, cutoff);
       return data;
+    }
+
+    // Manual upload path: run the JS engine on the manual view's 3 slots only.
+    async function runAnalysis() {
+      const view = manualView;
+      if (!view.grayFrames[0] || !view.grayFrames[1] || !view.grayFrames[2]) throw new Error('사진을 정확히 3장 올려주세요.');
+      const model = await loadModel();
+      view.cam = camera;
+      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model);
+      return applyResultToView(view, data);
     }
 
     // All manual and automatic analyses share one queue so C2/C3 auto runs never interleave.
@@ -951,10 +1134,10 @@
           await new Promise((r) => setTimeout(r, 20)); // let the button repaint before the synchronous scan
           await runAnalysis();
         } catch (err) {
-          resultPanel.classList.add('show');
-          candList.innerHTML = `<div class="empty-msg">오류: ${esc(err.message)}</div>`;
+          manualView.resultEl.classList.add('show');
+          manualView.candList.innerHTML = `<div class="empty-msg">오류: ${esc(err.message)}</div>`;
         } finally {
-          analyzeBtn.disabled = !(grayFrames[0] && grayFrames[1] && grayFrames[2]);
+          analyzeBtn.disabled = !(manualView.grayFrames[0] && manualView.grayFrames[1] && manualView.grayFrames[2]);
           analyzeBtn.textContent = '☄️ AI 혜성 분석 시작';
         }
       }).catch(() => {});
@@ -962,15 +1145,38 @@
 
     // ------------------------------------------------------------------
     // Auto mode: pull the latest three *_1024.jpg files from the NASA SOHO archive
-    // (today UTC, falling back to yesterday UTC if today has fewer than 3),
-    // put them into slots 1-3 and run the analysis. Re-checks every 100 s.
+    // (today UTC, falling back to yesterday UTC if today has fewer than 3) into that
+    // camera's own auto view and paint its own result panel. C2 and C3 never share
+    // the manual slots/view or each other's panels. Re-checks every 100 s.
     // ------------------------------------------------------------------
     const AUTO_INTERVAL_MS = 100000; // between 90 s and 120 s
     const NASA_BASE = 'https://soho.nascom.nasa.gov/data/REPROCESSING/Completed';
+
+    function makeAutoView(cam) {
+      return makeView({
+        kind: 'auto',
+        cam,
+        panelEl: document.getElementById('autoPanel' + cam),
+        viewerEl: document.getElementById('autoViewer' + cam),
+        canvas: document.getElementById('autoCanvas' + cam),
+        framePill: document.getElementById('autoFramePill' + cam),
+        frameSelect: document.getElementById('autoFrameSelect' + cam),
+        playBtn: document.getElementById('autoPlay' + cam),
+        filesEl: document.getElementById('autoFiles' + cam),
+        badgeEl: document.getElementById('autoBadge' + cam),
+        summaryEl: document.getElementById('autoSummary' + cam),
+        metaEl: document.getElementById('autoMeta' + cam),
+        candList: document.getElementById('autoCandList' + cam)
+      });
+    }
+
     const AUTO_STATE = {
-      C2: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐' },
-      C3: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐' }
+      C2: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐', view: makeAutoView('C2') },
+      C3: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐', view: makeAutoView('C3') }
     };
+    setupViewControls(AUTO_STATE.C2.view);
+    setupViewControls(AUTO_STATE.C3.view);
+
     // Directory listing routes: direct -> r.jina.ai (rendered text listing) -> public relays
     const DIR_SOURCES = [
       { make: (u) => u, timeout: 5000 },
@@ -1015,11 +1221,20 @@
       return Array.from(set).sort();
     }
 
-    function setCamera(cam) {
-      camera = cam;
-      document.querySelectorAll('#camGroup .seg-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.cam === cam);
-      });
+    // SOHO archive names look like 20261220_2212_c2_1024.jpg (UTC date + HH:MM).
+    function parseSohoFileTime(name) {
+      const m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(name || '');
+      if (!m) return null;
+      return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0));
+    }
+    function fmtDateUTC(d) {
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
+    }
+    function fmtDateKST(d) {
+      const k = new Date(d.getTime() + 9 * 3600000);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(k.getUTCMonth() + 1)}-${p(k.getUTCDate())} ${p(k.getUTCHours())}:${p(k.getUTCMinutes())} KST`;
     }
 
     async function fetchNasaDayList(camLower, ymd) {
@@ -1080,17 +1295,56 @@
       throw lastErr || new Error('사진 다운로드 실패');
     }
 
+    // ① 불러온 최신 3장 파일명/시각 (per-camera panel only).
+    function renderAutoFiles(cam) {
+      const st = AUTO_STATE[cam];
+      const view = st.view;
+      if (!view.filesEl) return;
+      if (!st.lastFiles || !st.lastFiles.length) {
+        view.filesEl.innerHTML = `<div class="auto-files-empty">${cam} 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>`;
+        return;
+      }
+      const labels = ['1번 (이전)', '2번 (중간)', '3번 (최신)'];
+      view.filesEl.innerHTML = st.lastFiles.map((name, i) => {
+        const dt = parseSohoFileTime(name);
+        const timeTxt = dt ? `${fmtDateUTC(dt)} · ${fmtDateKST(dt)}` : '';
+        return `<div class="auto-file-row"><span class="auto-file-idx">${labels[i] || (i + 1) + '번'}</span><span>${esc(name)}</span>${timeTxt ? `<span class="auto-file-time">${timeTxt}</span>` : ''}</div>`;
+      }).join('');
+    }
+
     function renderAutoUI(cam) {
       const st = AUTO_STATE[cam];
+      const view = st.view;
       const line = document.getElementById('autoLine' + cam);
-      if (!line) return;
-      const parts = [`${cam} 자동모드: ${st.on ? '켜짐' : '꺼짐'}`];
-      if (st.lastCheck) parts.push(`마지막 확인 ${fmtClock(st.lastCheck)}`);
-      if (st.lastFiles && st.lastFiles.length) parts.push(`불러온 파일: ${st.lastFiles.join(', ')}`);
-      if (st.status && (st.on || st.status !== '꺼짐')) parts.push(`상태: ${st.status}`);
-      line.textContent = parts.join(' · ');
-      line.classList.toggle('on', st.on && !/실패|오류/.test(st.status || ''));
-      line.classList.toggle('err', /실패|오류/.test(st.status || ''));
+      if (line) {
+        const parts = [`${cam} 자동모드: ${st.on ? '켜짐' : '꺼짐'}`];
+        if (st.lastCheck) parts.push(`마지막 확인 ${fmtClock(st.lastCheck)}`);
+        if (st.lastFiles && st.lastFiles.length) parts.push(`불러온 파일: ${st.lastFiles.join(', ')}`);
+        if (st.status && (st.on || st.status !== '꺼짐')) parts.push(`상태: ${st.status}`);
+        line.textContent = parts.join(' · ');
+        line.classList.toggle('on', st.on && !/실패|오류/.test(st.status || ''));
+        line.classList.toggle('err', /실패|오류/.test(st.status || ''));
+      }
+      renderAutoFiles(cam);
+      if (view.badgeEl) {
+        if (st.on) {
+          view.badgeEl.textContent = st.busy ? '● 감시 중…' : '● 감시 중';
+          view.badgeEl.classList.add('live');
+        } else {
+          view.badgeEl.textContent = view.lastResult ? '꺼짐 · 마지막 결과 유지' : '대기 중';
+          view.badgeEl.classList.remove('live');
+        }
+      }
+      // Before the first result arrives, this panel's summary mirrors only this camera's status.
+      if (!view.lastResult && view.summaryEl) {
+        const failed = st.status && /실패|오류/.test(st.status);
+        if (st.on) {
+          view.summaryEl.textContent = failed ? `⚠️ ${st.status}` : `${cam} 자동 감시 준비 중… (${st.status})`;
+        } else {
+          view.summaryEl.textContent = `${cam} 자동모드를 켜면 여기에 ${cam}만의 분석 결과가 따로 표시돼요.`;
+        }
+        view.summaryEl.classList.add('muted');
+      }
     }
 
     function renderAutoWarning() {
@@ -1098,8 +1352,21 @@
       if (warn) warn.hidden = !(AUTO_STATE.C2.on && AUTO_STATE.C3.on);
     }
 
+    // Analyze one camera's auto view with the JS engine — never touches manualView or the other camera.
+    async function runAutoAnalysis(cam) {
+      const view = AUTO_STATE[cam].view;
+      if (!view.grayFrames[0] || !view.grayFrames[1] || !view.grayFrames[2]) {
+        throw new Error(`${cam} 사진 3장이 준비되지 않았습니다.`);
+      }
+      const model = await loadModel();
+      view.cam = cam;
+      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model);
+      return applyResultToView(view, data);
+    }
+
     async function autoCheck(cam) {
       const st = AUTO_STATE[cam];
+      const view = st.view;
       if (!st.on || st.busy) return;
       st.busy = true;
       const camLower = cam.toLowerCase();
@@ -1122,13 +1389,13 @@
           if (!st.on) return; // switched off while downloading
           imgs.push(img);
         }
-        setCamera(cam);
-        for (let i = 0; i < 3; i++) applyLoadedImage(imgs[i], i, names[i]);
-        st.status = '분석 중…';
-        renderAutoUI(cam);
-        const data = await runAnalysis();
-        st.lastKey = key;
+        // Store into this camera's own auto view — never into the shared manual slots/view.
+        for (let i = 0; i < 3; i++) applyImageToView(view, imgs[i], i, names[i]);
         st.lastFiles = names.slice();
+        st.status = `분석 중… (${cam} 자체 결과 패널에 표시)`;
+        renderAutoUI(cam);
+        const data = await runAutoAnalysis(cam);
+        st.lastKey = key;
         st.lastCheck = new Date();
         st.status = `분석 완료 · 확실 후보 ${(data.candidates || []).length}개 · 배경별 ${(data.bg_stars || []).length}개`;
         renderAutoUI(cam);
@@ -1137,6 +1404,7 @@
         renderAutoUI(cam);
       } finally {
         st.busy = false;
+        renderAutoUI(cam); // refresh badge (감시 중… -> 감시 중) and error summary
       }
     }
 
@@ -1281,8 +1549,8 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    function renderCandidates(cands, stars, weak, weakCount, rejSpeed, cutoff) {
-      candList.innerHTML = '';
+    function renderCandidates(container, cam, origSize, cands, stars, weak, weakCount, rejSpeed, cutoff) {
+      container.innerHTML = '';
       if (cands.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'cand-card';
@@ -1292,7 +1560,7 @@
           <div style="font-size:12px; color:var(--muted);">
             배경 별 ${stars.length}개, 약한 우연 일직선 후보 ${weakCount}개(점수 ${cutoff}점 미만), 비정상 속도 후보 ${rejSpeed}개를 자동으로 걸러냈어요.
           </div>`;
-        candList.appendChild(empty);
+        container.appendChild(empty);
       }
 
       cands.forEach((c, idx) => {
@@ -1330,12 +1598,12 @@
             <span class="morph-note">형태 유사도 ${morphPct}% · 속도 ${speedTxt}</span>
           </div>
           <div style="font-size:12px; color:#cbd5e1;">${knownInfo}</div>
-          <div class="coord-box">[${camera} ${origSize}×${origSize} · Upper Left (0,0) 기준]
+          <div class="coord-box">[${cam} ${origSize}×${origSize} · Upper Left (0,0) 기준]
 ${ptsText}${pts1024Txt}</div>
           <div style="font-size:11px; color:var(--muted);">위 좌표 박스를 길게 누르면 바로 복사할 수 있어요 · 속도는 1024px 기준 환산값</div>
         `;
 
-        candList.appendChild(card);
+        container.appendChild(card);
       });
 
       // 약한 후보(기준 미만)는 기본 접힘
@@ -1347,7 +1615,7 @@ ${ptsText}${pts1024Txt}</div>
           return `<div class="weak-item">#${i + 1} ${w.score}점 · ${w.speed_px_hr}px/h · ${esc(w.predicted_group || '미분류')} · ${pts}</div>`;
         }).join('');
         det.innerHTML = `<summary>약한 후보 ${weakCount}개 숨김 (${cutoff}점 미만 · 가짜일 가능성 높음)</summary>${items}`;
-        candList.appendChild(det);
+        container.appendChild(det);
       }
     }
 
