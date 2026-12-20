@@ -366,6 +366,13 @@
     .switch input:checked + .slider-track::before { transform: translateX(20px); }
     .switch input:focus-visible + .slider-track { outline: 2px solid #38bdf8; outline-offset: 2px; }
 
+    /* Screen wake lock switch: warm sun glow when keeping the screen awake */
+    .wake-label { color: #fde68a; }
+    .wake-label .switch input:checked + .slider-track {
+      background: linear-gradient(135deg, #facc15, #fb923c);
+      box-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
+    }
+
     .auto-line {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
@@ -607,9 +614,14 @@
             <span class="switch"><input type="checkbox" id="autoC3" /><span class="slider-track"></span></span>
             <span>C3 자동모드</span>
           </label>
+          <label class="switch-label wake-label">
+            <span class="switch"><input type="checkbox" id="wakeLockToggle" /><span class="slider-track"></span></span>
+            <span>☀️ 화면 안 꺼짐</span>
+          </label>
         </div>
         <div class="auto-line" id="autoLineC2">C2 자동모드: 꺼짐</div>
         <div class="auto-line" id="autoLineC3">C3 자동모드: 꺼짐</div>
+        <div class="auto-line" id="wakeLine">☀️ 화면 안 꺼짐: 꺼짐</div>
       </div>
 
       <div class="btn-row">
@@ -1160,6 +1172,108 @@
     setupAutoToggle('C3', 'autoC3');
     renderAutoUI('C2');
     renderAutoUI('C3');
+
+    // ------------------------------------------------------------------
+    // ☀️ 화면 안 꺼짐 (Screen Wake Lock API)
+    // Switch ON  -> navigator.wakeLock.request('screen') and keep the status line lit.
+    // Tab hidden -> the browser drops the lock; when the page becomes visible again
+    //               and the switch is still ON, the lock is acquired again.
+    // Switch OFF -> sentinel.release().
+    // Unsupported / refused -> switch back OFF and show the guidance message.
+    // ------------------------------------------------------------------
+    const WAKE_ON_MSG = '☀️ 화면 꺼짐 방지 켜짐';
+    const WAKE_OFF_MSG = '☀️ 화면 안 꺼짐: 꺼짐';
+    const WAKE_UNSUPPORTED_MSG = '이 브라우저에서는 화면 켜짐 유지를 지원하지 않아요 (크롬 PWA 앱으로 열면 지원됩니다)';
+    const wakeToggle = document.getElementById('wakeLockToggle');
+    const wakeLine = document.getElementById('wakeLine');
+    let wakeSentinel = null;
+    let wakeWanted = false;
+    let wakeRequesting = false;
+
+    function renderWakeUI(mode) {
+      if (!wakeLine) return;
+      wakeLine.classList.remove('on', 'err');
+      if (mode === 'on') {
+        wakeLine.textContent = WAKE_ON_MSG;
+        wakeLine.classList.add('on');
+      } else if (mode === 'err') {
+        wakeLine.textContent = WAKE_UNSUPPORTED_MSG;
+        wakeLine.classList.add('err');
+      } else if (mode === 'paused') {
+        wakeLine.textContent = '☀️ 화면 안 꺼짐: 잠시 해제됨 (화면으로 돌아오면 자동으로 다시 켜져요)';
+      } else {
+        wakeLine.textContent = WAKE_OFF_MSG;
+      }
+    }
+
+    function wakeFail(err) {
+      wakeWanted = false;
+      if (wakeToggle) wakeToggle.checked = false;
+      if (wakeLine) wakeLine.title = err && err.message ? String(err.message) : '';
+      renderWakeUI('err');
+    }
+
+    async function requestWakeLock() {
+      if (!wakeToggle || !wakeLine) return;
+      if (!('wakeLock' in navigator) || !navigator.wakeLock) {
+        wakeFail();
+        return;
+      }
+      if (wakeSentinel || wakeRequesting) return;
+      wakeRequesting = true;
+      try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        wakeRequesting = false;
+        if (!wakeWanted) { // switched OFF while the request was in flight
+          try { await sentinel.release(); } catch (e) { /* ignore */ }
+          return;
+        }
+        wakeSentinel = sentinel;
+        wakeLine.title = '';
+        sentinel.addEventListener('release', () => {
+          if (wakeSentinel === sentinel) wakeSentinel = null;
+          if (!wakeWanted) return; // user switched it off (releaseWakeLock renders OFF)
+          if (document.visibilityState === 'visible') {
+            requestWakeLock(); // re-acquire right away when possible
+          } else {
+            renderWakeUI('paused'); // e.g. tab hidden: re-acquired on visibilitychange
+          }
+        });
+        renderWakeUI('on');
+      } catch (err) {
+        wakeRequesting = false;
+        wakeFail(err);
+      }
+    }
+
+    async function releaseWakeLock() {
+      wakeWanted = false;
+      const sentinel = wakeSentinel;
+      wakeSentinel = null;
+      if (sentinel) {
+        try { await sentinel.release(); } catch (e) { /* ignore */ }
+      }
+      if (wakeToggle) wakeToggle.checked = false;
+      renderWakeUI('off');
+    }
+
+    if (wakeToggle) {
+      wakeToggle.addEventListener('change', () => {
+        if (wakeToggle.checked) {
+          wakeWanted = true;
+          wakeLine.classList.remove('err');
+          requestWakeLock();
+        } else {
+          releaseWakeLock();
+        }
+      });
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && wakeWanted && wakeToggle && wakeToggle.checked && !wakeSentinel) {
+        requestWakeLock();
+      }
+    });
+    renderWakeUI('off');
 
 
     function esc(s) {
