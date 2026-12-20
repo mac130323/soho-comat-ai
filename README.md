@@ -58,8 +58,11 @@ python3 tests/run_engine_js.py  # JS ↔ Python 비교 (tolerance 1e-9)
 ## 개인정보
 
 - 분석에 쓰는 사진과 512px 그레이스케일 배열은 **브라우저 메모리 안에서만** 처리되며 어디로도 업로드되지 않습니다.
-- 실시간 Sungrazer 목록(4번 섹션)만 공개 페이지 `sungrazer.nrl.navy.mil/reports`를 읽으려고 시도하며, 브라우저 CORS로 막히면 공개 읽기용 릴레이를 거칩니다. 이 경우에도 사용자의 사진은 전송되지 않습니다.
+- 실시간 Sungrazer 목록(4번 섹션)만 공개 페이지 `sungrazer.nrl.navy.mil/reports`를 읽으려고 시도하며, 브라우저 CORS로 막히면 공개 읽기용 릴레이(HTML 프록시, 최후에는 `r.jina.ai` 마크다운 변환)를 거칩니다. 이 경우에도 사용자의 사진은 전송되지 않습니다.
 
 ## 배포
 
 정적 호스팅이면 어디든(예: GitHub Pages `main` 브랜치 `/`) 그대로 올리면 됩니다. 서비스 워커는 `./` 기준 상대경로라 하위 경로(`https://<user>.github.io/soho-comet-ai/`)에서도 동작합니다.
+
+- `tools/deploy.sh`: 레포 생성 → `main` 푸시 → GitHub Pages 활성화(`main`, `/`) → 빌드 상태 확인까지 한 번에 합니다.
+- Pickle GitHub App 설치 토큰에는 `contents:write` 등은 있으나 레포 생성/Pages 권한이 없어, 최초 레포 생성(`createRepository`)과 Pages 활성화 API는 거절될 수 있습니다. 그때는 사용자가 `https://github.com/new` 에서 public 레포 `soho-comet-ai` 를 만들고, Pages는 Settings → Pages → Deploy from a branch → `main` / (root) 에서 한 번 켜면 됩니다.
