@@ -18,7 +18,14 @@ SOHO LASCO **C2 / C3** 코로나그래프 연속 사진 3장을 고르면, **서
 | 점수 | fit 20 + 밝기 일관성 8 + 강도 8 + 품질(SNR) 12 + 혜성군 유사도(mixture) 18 + 형태(morph_model) 14 + 속도 타당성 20, 배경 별은 ×0.30 |
 | 필터 | 배경 별(+X 수평 드리프트) 분리, 70점 이상 확실 후보(최대 5), 50~70점 약한 후보는 접힌 `<details>`(최대 3) |
 | 대조 | 모델에 담긴 2026년 정규화 보고 80건 궤적(1024 UL 폴리라인)과 기하학적 대조(방향·속도·태양방향·거리 40px) |
+| 자동모드 | `C2 자동모드` / `C3 자동모드` 슬라이드 토글. NASA SOHO `REPROCESSING/Completed/{YYYY}/{c2\|c3}/{YYYYMMDD}/`(00시 UTC 직후 3장 미만이면 전날 폴더까지)에서 최신 `*_1024.jpg` 3장을 받아 슬롯 1~3번에 채우고 자동 분석. 켜자마자 1회, 이후 100초마다 새 사진 확인(같은 3장이면 재분석 생략). 두 스위치를 동시에 켜면 경고 배너 표시 |
 | UI | 다크 테마, 블링크 비교기(자동 재생/프레임 선택), 후보 오버레이, C2/C3 오늘 폴더 링크(UTC 자동 갱신), 실시간 Sungrazer 보고 목록 |
+
+## 자동모드와 CORS
+
+- NASA `soho.nascom.nasa.gov`는 `Access-Control-Allow-Origin` 헤더가 없어서 브라우저에서 직접 `fetch`할 수 없습니다. 그래서 GitHub Pages(정적) 버전은 **폴더 목록**을 `r.jina.ai` 렌더링 텍스트로, **1024 JPEG 바이너리**를 `images.weserv.nl`/`wsrv.nl` 이미지 CDN(CORS `*`)을 통해 받고, 안 되면 `api.allorigins.win`·`api.codetabs.com` 를 마지막으로 시도합니다.
+- 이 경로는 외부 무료 릴레이에 의존하므로, 릴레이가 막히거나 느려지면 자동모드 상태줄에 `확인 실패: ...`가 표시됩니다(수동 업로드·분석은 정상 동작). `images.weserv.nl`은 JPEG를 재인코딩(약 78KB)하므로 원본과 픽셀 차이가 조금 있지만, 실제 C2 프레임 3장 비교에서 후보 좌표·점수는 사실상 동일했습니다.
+- Pickle 미니앱(`/workspace/mini-apps/soho-comet-ai/app.py`) 버전은 백엔드가 NASA에서 직접 받아오므로(`GET api/latest?cam=c2|c3`, `GET api/latest_image?cam=..&name=..`) CORS 없이 100% 서버 경유로 동작합니다.
 
 ## 파일 구성
 
