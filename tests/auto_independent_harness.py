@@ -71,7 +71,8 @@ function makeEl(tag, id) {
   };
   Object.defineProperty(el, 'innerHTML', {
     get() {
-      return this._innerHTML + this.children.map((c) => `<${String(c.tagName).toLowerCase()} class="${c.className || ''}">${c._innerHTML || ''}</${String(c.tagName).toLowerCase()}>`).join('');
+      const render = (c) => `<${String(c.tagName).toLowerCase()} class="${c.className || ''}">${c._innerHTML || ''}${(c.children || []).map(render).join('')}</${String(c.tagName).toLowerCase()}>`;
+      return this._innerHTML + this.children.map(render).join('');
     },
     set(v) { this._innerHTML = String(v); this.children = []; },
   });
@@ -242,7 +243,7 @@ EPILOGUE = r"""
     E.autoSummaryC3.textContent.indexOf('확실 후보 1개 (70점+)') >= 0 &&
     E.autoSummaryC3.textContent.indexOf('배경별 2개') >= 0 &&
     E.autoSummaryC3.textContent.indexOf('약한 후보 1개 숨김') >= 0, E.autoSummaryC3.textContent);
-  check('weak candidates are in <details> per panel', c2.indexOf('<details') >= 0 && c3.indexOf('<details') >= 0 && c2.indexOf('55.5') >= 0 && c3.indexOf('55.5') >= 0);
+  check('weak candidates are in a toggle box per panel', c2.indexOf('weak-toggle') >= 0 && c3.indexOf('weak-toggle') >= 0 && c2.indexOf('55.5') >= 0 && c3.indexOf('55.5') >= 0);
   check('coordinate box labels each camera independently', c2.indexOf('[C2 1024×1024') >= 0 && c2.indexOf('[C3 ') < 0 && c3.indexOf('[C3 1024×1024') >= 0 && c3.indexOf('[C2 ') < 0);
   check('meta line per panel', E.autoMetaC2.textContent.indexOf('80건 대조') >= 0 && E.autoMetaC3.textContent.indexOf('80건 대조') >= 0);
 

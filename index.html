@@ -124,28 +124,84 @@
       margin-top: 4px;
       border: 1px dashed var(--border);
       border-radius: 10px;
-      padding: 9px 11px;
+      padding: 6px 8px;
       background: rgba(15, 21, 34, 0.6);
     }
 
-    .weak-box summary {
-      cursor: pointer;
-      font-size: 12px;
-      color: var(--muted);
-      font-weight: 700;
-      min-height: 28px;
+    .weak-toggle {
+      width: 100%;
+      min-height: 44px;
       display: flex;
       align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      background: rgba(148, 163, 184, 0.10);
+      color: #cbd5e1;
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .weak-toggle:active { transform: scale(0.98); opacity: 0.88; }
+    .weak-toggle:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+    .weak-toggle.open {
+      background: rgba(148, 163, 184, 0.16);
+      border-color: rgba(148, 163, 184, 0.5);
+      color: #e2e8f0;
+    }
+
+    .weak-list {
+      margin-top: 6px;
+      display: flex;
+      flex-direction: column;
+    }
+    .weak-list[hidden] { display: none; }
+
+    .weak-note {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 4px 3px 6px;
+      line-height: 1.5;
     }
 
     .weak-item {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
       color: #94a3b8;
-      padding: 5px 0;
+      padding: 7px 3px;
       border-top: 1px solid var(--border);
       line-height: 1.5;
     }
+
+    .weak-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      white-space: nowrap;
+    }
+
+    .weak-item-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .weak-item-score { color: #cbd5e1; font-weight: 800; }
+    .weak-item-meta { color: #94a3b8; }
+    .weak-item-coords { color: #7c8ba1; word-break: break-all; }
 
     .group-chip {
       font-size: 11.5px;
@@ -892,6 +948,7 @@
         compressedB64: [null, null, null],
         names: ['', '', ''],
         lastResult: null,
+        weakExpanded: false, // per-view toggle: weak (<70) candidates shown in the blink canvas & list
         curFrame: 0,
         playing: true,
         blinkTimer: null
@@ -1071,6 +1128,32 @@
           ctx.restore();
         });
 
+        // Draw weak (<70) candidates only while this panel's weak list is expanded
+        if (view.weakExpanded) {
+          (view.lastResult.weak_candidates || []).forEach((w, idx) => {
+            const pts = w.pts_512;
+            if (!pts || pts.length < 3) return;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.85)';
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash([2, 4]);
+            ctx.beginPath();
+            ctx.moveTo(pts[0][0], pts[0][1]);
+            ctx.lineTo(pts[2][0], pts[2][1]);
+            ctx.stroke();
+
+            const [px, py] = pts[view.curFrame];
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(px, py, 10, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'bold 11px JetBrains Mono, monospace';
+            ctx.fillText(`W${idx + 1}`, px + 12, py + 16);
+            ctx.restore();
+          });
+        }
+
         // Draw filtered background stars subtly
         (view.lastResult.bg_stars || []).forEach((s) => {
           const [px, py] = s.pts_512[view.curFrame];
@@ -1153,7 +1236,7 @@
         if (view.metaEl) view.metaEl.textContent = `${metaBase} · 분석 시각 ${fmtClock(new Date())}`;
       }
 
-      renderCandidates(view.candList, view.cam, view.origSize, cands, stars, weak, weakCount, rejSpeed, cutoff);
+      renderCandidates(view, view.cam, view.origSize, cands, stars, weak, weakCount, rejSpeed, cutoff);
       return data;
     }
 
@@ -1737,7 +1820,12 @@
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    function renderCandidates(container, cam, origSize, cands, stars, weak, weakCount, rejSpeed, cutoff) {
+    function weakToggleLabel(count, open) {
+      return open ? `약한 후보 ${count}개 접기 ▴` : `약한 후보 ${count}개 보기 ▾`;
+    }
+
+    function renderCandidates(view, cam, origSize, cands, stars, weak, weakCount, rejSpeed, cutoff) {
+      const container = view.candList;
       container.innerHTML = '';
       if (cands.length === 0) {
         const empty = document.createElement('div');
@@ -1794,16 +1882,56 @@ ${ptsText}${pts1024Txt}</div>
         container.appendChild(card);
       });
 
-      // 약한 후보(기준 미만)는 기본 접힘
+      // 약한 후보(기준 미만)는 기본 접힘 — 토글 버튼을 누르면 펼쳐서 좌표·점수를 볼 수 있음
       if (weakCount > 0) {
-        const det = document.createElement('details');
-        det.className = 'weak-box';
-        const items = (weak || []).map((w, i) => {
-          const pts = (w.pts_1024 || []).map(p => `(${p[0]},${p[1]})`).join('→');
-          return `<div class="weak-item">#${i + 1} ${w.score}점 · ${w.speed_px_hr}px/h · ${esc(w.predicted_group || '미분류')} · ${pts}</div>`;
+        const box = document.createElement('div');
+        const isOpen = Boolean(view.weakExpanded);
+        box.className = 'weak-box' + (isOpen ? ' open' : '');
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'weak-toggle' + (isOpen ? ' open' : '');
+        btn.textContent = weakToggleLabel(weakCount, isOpen);
+        btn.title = `${cutoff}점 미만 약한 후보 ${weakCount}개 ${isOpen ? '접기' : '펼쳐서 보기'}`;
+        if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+
+        const list = document.createElement('div');
+        list.className = 'weak-list';
+        list.hidden = !isOpen;
+
+        const shown = weak || [];
+        const note = shown.length
+          ? `${cutoff}점 미만 · 가짜 우연 일직선일 가능성이 높아요 · ${shown.length < weakCount ? `상위 ${shown.length}개 표시 (전체 ${weakCount}개)` : `${shown.length}개 표시`}`
+          : `${cutoff}점 미만 약한 후보 ${weakCount}개가 있지만 모두 점수가 너무 낮아 상세 목록에는 표시하지 않았어요`;
+        const items = shown.map((w, i) => {
+          const ptsOrig = (w.pts_orig || []).map(p => `(${p[0]},${p[1]})`).join('→');
+          const pts1024 = (w.pts_1024 || []).map(p => `(${p[0]},${p[1]})`).join('→');
+          const morphPct = Math.round(((w.morphology && w.morphology.comet_likeness) || 0) * 100);
+          const origLine = (ptsOrig && origSize !== 1024) ? `<div class="weak-item-coords">[${cam} ${origSize}×${origSize}] ${ptsOrig}</div>` : '';
+          const coord1024 = pts1024 ? `<div class="weak-item-coords">[${cam} 1024×1024] ${pts1024}</div>` : '';
+          return `<div class="weak-item">
+            <div class="weak-item-top"><span class="weak-badge">약한 후보</span><span class="weak-item-score">#${i + 1} · ${w.score}점</span><span>🔮 ${esc(w.predicted_group || '미분류')}</span></div>
+            <div class="weak-item-meta">속도 ${w.speed_px_hr}px/h · 태양방향 ${w.cos_sun} · 형태 유사도 ${morphPct}%</div>
+            ${coord1024}${origLine}
+          </div>`;
         }).join('');
-        det.innerHTML = `<summary>약한 후보 ${weakCount}개 숨김 (${cutoff}점 미만 · 가짜일 가능성 높음)</summary>${items}`;
-        container.appendChild(det);
+        list.innerHTML = `<div class="weak-note">${note}</div>` + items;
+
+        btn.addEventListener('click', () => {
+          const nowOpen = !view.weakExpanded;
+          view.weakExpanded = nowOpen;
+          list.hidden = !nowOpen;
+          box.classList.toggle('open', nowOpen);
+          btn.classList.toggle('open', nowOpen);
+          btn.textContent = weakToggleLabel(weakCount, nowOpen);
+          btn.title = `${cutoff}점 미만 약한 후보 ${weakCount}개 ${nowOpen ? '접기' : '펼쳐서 보기'}`;
+          if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', nowOpen ? 'true' : 'false');
+          drawViewFrame(view); // weak markers appear on the blink canvas only while expanded
+        });
+
+        box.appendChild(btn);
+        box.appendChild(list);
+        container.appendChild(box);
       }
     }
 

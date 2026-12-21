@@ -26,7 +26,7 @@
   var CANDIDATE_MIN_SCORE = 70.0;   // confident candidates only; weaker tracks are hidden
   var WEAK_MIN_SCORE = 50.0;
   var MAX_CANDIDATES = 5;
-  var MAX_WEAK = 3;
+  var MAX_WEAK = 10;              // top weak (<70) candidates returned for the expandable list
   var HARD_LO_FACTOR = 0.70;     // hard speed bound = factor * p0.5 of the 2000-2026 learned distribution
   var HARD_HI_FACTOR = 1.35;     // hard speed bound = factor * p99.5
 
@@ -788,6 +788,7 @@
         cos_sun: wc.cos_sun,
         predicted_group: wc.predicted_group,
         morphology: { comet_likeness: wc.morphology.comet_likeness },
+        pts_512: wc.pts_512,
         pts_orig: wc.pts_orig,
         pts_1024: wc.pts_1024
       });

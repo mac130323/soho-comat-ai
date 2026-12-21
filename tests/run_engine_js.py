@@ -78,6 +78,7 @@ def compare(py, js, path="$", diffs=None, tol=1e-9):
 
 
 all_ok = True
+weak_shape_ok = True
 for item in manifest:
     name = item["name"]
     cam = item["camera"]
@@ -103,8 +104,18 @@ for item in manifest:
             print("      confident: score=%s speed=%s group=%s pts_512=%s known_match=%s" % (
                 c["score"], c["speed_px_hr"], c["predicted_group"], c["pts_512"],
                 (c.get("known_match") or {}).get("title")))
+        if len(js_res["weak_candidates"]) > 10:
+            weak_shape_ok = False
         for c in js_res["weak_candidates"]:
-            print("      weak: score=%s group=%s pts_1024=%s" % (c["score"], c["predicted_group"], c["pts_1024"]))
+            print("      weak: score=%s group=%s pts_1024=%s pts_512=%s" % (c["score"], c["predicted_group"], c["pts_1024"], c.get("pts_512")))
+            if "pts_512" not in c or len(c["pts_512"]) != 3:
+                weak_shape_ok = False
+            else:
+                for p5, p10 in zip(c["pts_512"], c["pts_1024"]):
+                    if abs(p5[0] * 2 - p10[0]) > 1 or abs(p5[1] * 2 - p10[1]) > 1:
+                        weak_shape_ok = False
+print(("PASS" if weak_shape_ok else "FAIL") + " [weak_candidates shape] <=10 with blink pts_512 matching pts_1024")
+all_ok = all_ok and weak_shape_ok
 
 # --- unit checks: knownMatch against an embedded 80-comet record, speed bounds, parseReportsHtml ---
 sys.path.insert(0, "/workspace/mini-apps/soho-comet-ai")
@@ -147,7 +158,7 @@ grp_tests = []
 for item in manifest:
     py_res = json.load(open(os.path.join(FIX, item["python_result"]), encoding="utf-8"))
     for c in py_res["candidates"] + py_res["weak_candidates"]:
-        pass
+        pass  # group similarity sweep is covered by the fixture parity comparison above
 # parseReportsHtml vs python regex on a synthetic table
 sample_html = """
 <table><tr><td><b>Potential Comet</b></td><td>Oh Yuan</td><td>2026-12-20</td><td>Potential Comet</td>
