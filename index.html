@@ -758,7 +758,7 @@
       <div class="auto-panel">
         <div class="auto-warning" id="autoWarning" hidden>⚡ C2·C3 동시 자동 감시 중 — 네트워크 사용량이 늘어나지만 C2와 C3 결과는 아래에 각각 따로 표시돼요!</div>
         <div class="discovery-banner" id="discoveryBanner" hidden></div>
-        <div class="auto-title">🤖 자동모드 · NASA 최신 3장 자동 불러오기·분석 (90~120초마다 새 사진 확인)</div>
+        <div class="auto-title">🤖 자동모드 · NASA 최신 3장 자동 불러오기·분석 (15초마다 새 사진 확인)</div>
         <div class="auto-toggles">
           <label class="switch-label">
             <span class="switch"><input type="checkbox" id="autoC2" /><span class="slider-track"></span></span>
@@ -1274,9 +1274,9 @@
     // Auto mode: pull the latest three *_1024.jpg files from the NASA SOHO archive
     // (today UTC, falling back to yesterday UTC if today has fewer than 3) into that
     // camera's own auto view and paint its own result panel. C2 and C3 never share
-    // the manual slots/view or each other's panels. Re-checks every 100 s.
+    // the manual slots/view or each other's panels. Re-checks every 15 s.
     // ------------------------------------------------------------------
-    const AUTO_INTERVAL_MS = 100000; // between 90 s and 120 s
+    const AUTO_INTERVAL_MS = 15000; // every 15 s
     const NASA_BASE = 'https://soho.nascom.nasa.gov/data/REPROCESSING/Completed';
 
     function makeAutoView(cam) {
