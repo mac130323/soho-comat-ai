@@ -1527,8 +1527,10 @@
     // JPEG binary routes: direct -> weserv/wsrv image CDN (CORS *) -> public relays
     const IMG_SOURCES = [
       { make: (u) => u, timeout: 15000 },
-      { make: (u) => 'https://images.weserv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//, '')), timeout: 25000 },
-      { make: (u) => 'https://wsrv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//, '')), timeout: 25000 },
+      // full URL (scheme included) first: NRL SECCHI PNGs only resolve this way; NASA works both ways
+      { make: (u) => 'https://images.weserv.nl/?url=' + encodeURIComponent(u), timeout: 25000 },
+      { make: (u) => 'https://wsrv.nl/?url=' + encodeURIComponent(u), timeout: 25000 },
+      { make: (u) => 'https://images.weserv.nl/?url=' + encodeURIComponent(u.replace(/^https?:\/\//, '')), timeout: 20000 },
       { make: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u), timeout: 20000 },
       { make: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u), timeout: 15000 }
     ];
