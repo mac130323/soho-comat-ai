@@ -2,15 +2,19 @@
 """Deterministic test for the 🔔 discovery chime in index.html (PWA site or mini-app page).
 
 Runs the page's inline script in QuickJS with a DOM / Canvas / fetch / Web Audio mock and checks:
-  - default toggle ON and status line
+  - default toggle ON and status line (both 🔔 discovery and v15 📸 new-photo chimes)
   - 🔊 소리 테스트 button unlocks AudioContext (resume) and plays the 4-note C5-E5-G5-C6 chime
+  - v15 🔊 새 사진 소리 button plays a short 2-note G5 -> B5 soft-sine ding-dong (2 oscillators,
+    clearly different from the 8-oscillator discovery chime)
   - switching C2/C3 auto mode ON unlocks AudioContext (resume)
-  - a new 3-frame analysis with a confirmed >=70 candidate plays the chime ONCE and shows
-    the 🔔 혜성 의심 후보 발견! banner + status line
+  - a new 3-frame analysis with a confirmed >=70 candidate plays the discovery chime ONCE
+    and shows the 🔔 혜성 의심 후보 발견! banner + status line (no new-photo chime overlap)
   - same-3-files skip rings nothing
-  - a new analysis with no confirmed candidate rings nothing
-  - toggle OFF suppresses the chime while still showing the discovery notice
-  - page without AudioContext runs without errors (playDiscoveryChime() returns false)
+  - a new analysis with no confirmed candidate rings ONLY the v15 new-photo chime
+  - discovery sound toggle OFF suppresses the discovery chime while still showing the notice
+    (a confirmed candidate never falls back to the new-photo chime)
+  - new-photo sound toggle OFF suppresses the new-photo chime; ON unlocks audio again
+  - page without AudioContext runs without errors (both chime functions return false)
 
 Usage: python3 tests/discovery_chime_harness.py [path/to/index.html]
 """
@@ -98,7 +102,7 @@ function makeEl(tag, id) {
   return el;
 }
 
-const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','discoverySoundToggle','testChimeBtn','autoLineC2','autoLineC3','wakeLine','chimeLine','discoveryBanner','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
+const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','discoverySoundToggle','testChimeBtn','newPhotoSoundToggle','testPhotoChimeBtn','photoChimeLine','autoLineC2','autoLineC3','wakeLine','chimeLine','discoveryBanner','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
 const els = {};
 function reg(id, tag) { const e = makeEl(tag || 'div', id); els[id] = e; return e; }
 ids.forEach((id) => {
@@ -122,6 +126,7 @@ ids.forEach((id) => {
 els.autoWarning.hidden = true;
 els.discoveryBanner.hidden = true;      // matches <div id="discoveryBanner" hidden>
 els.discoverySoundToggle.checked = true; // matches <input ... checked>
+els.newPhotoSoundToggle.checked = true; // v15: matches <input id="newPhotoSoundToggle" ... checked>
 els.autoViewerC2.hidden = true;
 els.autoViewerC3.hidden = true;
 els.autoViewerCCOR1.hidden = true;
@@ -317,6 +322,10 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
   check('chime status line shows 켜짐', E.chimeLine.textContent.indexOf('🔔 발견 알림음: 켜짐') >= 0, E.chimeLine.textContent);
   check('chime toggle has on class', E.chimeLine.classList.contains('on'));
   check('discovery banner starts hidden', E.discoveryBanner.hidden === true);
+  // v15: 📸 new photo chime toggle + status line defaults
+  check('new photo sound toggle default ON', E.newPhotoSoundToggle.checked === true);
+  check('photo chime status line shows 켜짐 + 딩동', E.photoChimeLine.textContent.indexOf('📸 새 사진 알림음: 켜짐') >= 0 && E.photoChimeLine.textContent.indexOf('딩동') >= 0, E.photoChimeLine.textContent);
+  check('photo chime toggle has on class', E.photoChimeLine.classList.contains('on'));
 
   // 1. test button: unlocks audio context and plays C5-E5-G5-C6 chime
   E.testChimeBtn.dispatch('click');
@@ -331,6 +340,20 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
   check('chime volume is moderate (peak <= 0.2)', A.peakGains.length > 0 && Math.max.apply(null, A.peakGains) <= 0.2, JSON.stringify(A.peakGains));
   check('all chime oscillators started and stopped', A.starts === 8 && A.stops === 8, 'starts=' + A.starts + ' stops=' + A.stops);
   check('test button updates chime line', E.chimeLine.textContent.indexOf('소리 테스트') >= 0, E.chimeLine.textContent);
+
+  // 1b. v15 🔊 새 사진 소리 test button: short 2-note G5 -> B5 soft sine ding-dong
+  E.testPhotoChimeBtn.dispatch('click');
+  await pump(5);
+  check('new photo test button reuses unlocked AudioContext', A.contexts === 1, 'contexts=' + A.contexts);
+  check('new photo test chime plays 2 oscillators (ding-dong)', A.oscs.length === 10, 'oscs=' + A.oscs.length);
+  const nf = A.oscs.slice(8).map((o) => o.freq);
+  check('new photo chime notes are G5 (783.99Hz) -> B5 (987.77Hz)', nf.length === 2 && nf[0] === 783.99 && nf[1] === 987.77, JSON.stringify(nf));
+  check('new photo chime is pure sine (no triangle/overtones)', A.oscs.slice(8).every((o) => o.type === 'sine'), JSON.stringify(A.oscs.slice(8).map((o) => o.type)));
+  check('new photo chime notes start ~0.14s apart (short ~0.35s ding-dong)', Math.abs((A.oscs[9].start - A.oscs[8].start) - 0.14) < 0.001, 'dt=' + (A.oscs[9].start - A.oscs[8].start));
+  check('new photo chime is distinct from the discovery chime (no C5/E5/C6)', nf.indexOf(523.25) < 0 && nf.indexOf(659.25) < 0 && nf.indexOf(1046.5) < 0, JSON.stringify(nf));
+  check('new photo chime volume is moderate (peak <= 0.2)', Math.max.apply(null, A.peakGains) <= 0.2, JSON.stringify(A.peakGains));
+  check('all new photo chime oscillators started and stopped', A.starts === 10 && A.stops === 10, 'starts=' + A.starts + ' stops=' + A.stops);
+  check('new photo test button updates photo chime line', E.photoChimeLine.textContent.indexOf('새 사진 소리 테스트') >= 0 && E.photoChimeLine.textContent.indexOf('딩동') >= 0, E.photoChimeLine.textContent);
 
   // 2. C2 auto ON == user gesture -> resume() unlock, then discovery rings once
   A.oscs.length = 0;
@@ -350,16 +373,22 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
   setToggle('autoC2', true);
   line = await waitLine('C2', ['변화 없음']);
   check('same 3 files skip still works', line.indexOf('변화 없음') >= 0, line);
-  check('same 3 files skip rings no chime', A.oscs.length === 8, 'oscs=' + A.oscs.length);
+  check('same 3 files skip rings no chime (neither discovery nor new-photo)', A.oscs.length === 8, 'oscs=' + A.oscs.length);
 
-  // 4. new files, no confirmed (>=70) candidate -> no chime, no new alert
+  // 4. new files, no confirmed (>=70) candidate -> v15 rings ONLY the 2-note new-photo chime
   __nextScore = 65;
   __fileRev = 1;
+  const bannerBeforeNewPhoto = E.discoveryBanner.textContent;
   setToggle('autoC2', false);
   setToggle('autoC2', true);
   line = await waitLine('C2', ['확실 후보 0개']);
   check('new files analyzed without confirmed candidate', line.indexOf('분석 완료') >= 0 && line.indexOf('확실 후보 0개') >= 0, line);
-  check('no confirmed candidate rings no chime', A.oscs.length === 8, 'oscs=' + A.oscs.length);
+  check('no confirmed candidate rings ONLY the 2-note new-photo chime (no discovery chime)', A.oscs.length === 10, 'oscs=' + A.oscs.length);
+  const nf4 = A.oscs.slice(8).map((o) => o.freq);
+  check('auto new-photo chime is G5 -> B5 (not C5-E5-G5-C6)', nf4.length === 2 && nf4[0] === 783.99 && nf4[1] === 987.77, JSON.stringify(nf4));
+  check('auto new-photo chime is pure sine', A.oscs.slice(8).every((o) => o.type === 'sine'));
+  check('new-photo arrival does NOT fire the discovery banner', E.discoveryBanner.textContent === bannerBeforeNewPhoto && E.discoveryBanner.textContent.indexOf('65') < 0, E.discoveryBanner.textContent);
+  check('photo chime line reports new photo arrival for C2', E.photoChimeLine.textContent.indexOf('새 사진 도착') >= 0 && E.photoChimeLine.textContent.indexOf('C2') >= 0 && E.photoChimeLine.textContent.indexOf('1036') >= 0, E.photoChimeLine.textContent);
 
   // 5. sound OFF -> discovery still shown, but no chime
   setToggle('discoverySoundToggle', false);
@@ -370,7 +399,7 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
   setToggle('autoC2', true);
   line = await waitLine('C2', ['분석 완료', '혜성 의심 후보 발견!']);
   check('sound OFF: 88-point candidate still shows alert banner/status', line.indexOf('🔔 혜성 의심 후보 발견!') >= 0 && E.discoveryBanner.textContent.indexOf('88') >= 0, line + ' / ' + E.discoveryBanner.textContent);
-  check('sound OFF: chime suppressed', A.oscs.length === 8, 'oscs=' + A.oscs.length);
+  check('sound OFF: discovery chime suppressed, confirmed candidate never falls back to new-photo chime', A.oscs.length === 10, 'oscs=' + A.oscs.length);
 
   // 6. sound toggle back ON unlocks audio again
   A.lastCtx.state = 'suspended';
@@ -378,6 +407,23 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
   setToggle('discoverySoundToggle', true);
   check('sound toggle ON unlocks audio via resume()', A.resumes === resumesBefore2 + 1);
   check('sound toggle ON restores on state', E.chimeLine.classList.contains('on'));
+
+  // 6b. v15 new-photo sound OFF -> new photo arrival rings nothing; ON again unlocks audio
+  setToggle('newPhotoSoundToggle', false);
+  check('new photo sound toggle OFF updates photo chime line', E.photoChimeLine.textContent.indexOf('꺼짐') >= 0 && !E.photoChimeLine.classList.contains('on'), E.photoChimeLine.textContent);
+  __nextScore = 65;
+  __fileRev = 0;
+  setToggle('autoC2', false);
+  setToggle('autoC2', true);
+  line = await waitLine('C2', ['확실 후보 0개']);
+  check('new photo OFF: new files still analyzed without confirmed candidate', line.indexOf('분석 완료') >= 0 && line.indexOf('확실 후보 0개') >= 0, line);
+  check('new photo OFF: new-photo chime suppressed', A.oscs.length === 10, 'oscs=' + A.oscs.length);
+  check('new photo OFF: photo chime line still notes arrival while 꺼짐', E.photoChimeLine.textContent.indexOf('꺼짐') >= 0 && E.photoChimeLine.textContent.indexOf('새 사진 도착') >= 0, E.photoChimeLine.textContent);
+  A.lastCtx.state = 'suspended';
+  const resumesBefore4 = A.resumes;
+  setToggle('newPhotoSoundToggle', true);
+  check('new photo sound toggle ON unlocks audio via resume()', A.resumes === resumesBefore4 + 1 && A.lastCtx.state === 'running');
+  check('new photo sound toggle ON restores on state', E.photoChimeLine.classList.contains('on') && E.photoChimeLine.textContent.indexOf('켜짐') >= 0, E.photoChimeLine.textContent);
 
   // 7. C3 auto ON with confirmed candidate rings chime once and names C3 in banner
   __nextScore = null; // C3 default mock score 88.8
@@ -387,7 +433,9 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
   check('C3 auto toggle ON unlocks audio via resume()', A.resumes === resumesBefore3 + 1);
   line = await waitLine('C3', ['분석 완료', '혜성 의심 후보 발견!']);
   check('C3 auto analysis finished with discovery alert', line.indexOf('분석 완료') >= 0 && line.indexOf('🔔 혜성 의심 후보 발견!') >= 0, line);
-  check('C3 70+ candidate rings chime once', A.oscs.length === 16, 'oscs=' + A.oscs.length);
+  check('C3 70+ candidate rings discovery chime once (no new-photo overlap)', A.oscs.length === 18, 'oscs=' + A.oscs.length);
+  const c3freqs = A.oscs.slice(10, 18).map((o) => o.freq);
+  check('C3 confirmed run played the 4-note discovery chime (8 oscs incl. C5/E5/G5/C6)', c3freqs.indexOf(523.25) >= 0 && c3freqs.indexOf(659.25) >= 0 && c3freqs.indexOf(783.99) >= 0 && c3freqs.indexOf(1046.5) >= 0, JSON.stringify(c3freqs));
   check('C3 discovery banner names C3 and 88.8', E.discoveryBanner.textContent.indexOf('C3') >= 0 && E.discoveryBanner.textContent.indexOf('88.8') >= 0, E.discoveryBanner.textContent);
 
   globalThis.__results = results;
@@ -396,16 +444,26 @@ EPILOGUE_AUDIO = EPILOGUE_COMMON + r"""
 """
 
 EPILOGUE_NOAUDIO = EPILOGUE_COMMON + r"""
-  check('no AudioContext: page loads with toggle default ON', E.discoverySoundToggle.checked === true);
+  check('no AudioContext: page loads with both toggles default ON', E.discoverySoundToggle.checked === true && E.newPhotoSoundToggle.checked === true);
   check('no AudioContext: playDiscoveryChime returns false safely', playDiscoveryChime() === false);
+  check('no AudioContext: playNewPhotoChime returns false safely', playNewPhotoChime() === false);
   E.testChimeBtn.dispatch('click');
+  E.testPhotoChimeBtn.dispatch('click');
   await pump(5);
-  check('no AudioContext: test button does not throw and explains', E.chimeLine.textContent.indexOf('재생할 수 없어요') >= 0, E.chimeLine.textContent);
+  check('no AudioContext: discovery test button does not throw and explains', E.chimeLine.textContent.indexOf('재생할 수 없어요') >= 0, E.chimeLine.textContent);
+  check('no AudioContext: new photo test button does not throw and explains', E.photoChimeLine.textContent.indexOf('재생할 수 없어요') >= 0, E.photoChimeLine.textContent);
   check('no AudioContext: discovery banner still hidden at start', E.discoveryBanner.hidden === true);
   setToggle('autoC2', true);
   const line = await waitLine('C2', ['분석 완료']);
   check('no AudioContext: auto analysis still completes', line.indexOf('분석 완료') >= 0, line);
   check('no AudioContext: discovery alert still shown in status + banner', line.indexOf('🔔 혜성 의심 후보 발견!') >= 0 && E.discoveryBanner.hidden === false && E.discoveryBanner.textContent.indexOf('혜성 의심 후보 발견!') >= 0, line + ' / ' + E.discoveryBanner.textContent);
+  __nextScore = 65;
+  __fileRev = 1;
+  setToggle('autoC2', false);
+  setToggle('autoC2', true);
+  const line2 = await waitLine('C2', ['확실 후보 0개']);
+  check('no AudioContext: new-photo analysis completes safely', line2.indexOf('분석 완료') >= 0 && line2.indexOf('확실 후보 0개') >= 0, line2);
+  check('no AudioContext: photo chime line notes new photo arrival', E.photoChimeLine.textContent.indexOf('새 사진 도착') >= 0 && E.photoChimeLine.textContent.indexOf('C2') >= 0, E.photoChimeLine.textContent);
 
   globalThis.__results = results;
   if (results.some((r) => r.indexOf('FAIL') === 0)) throw new Error('discovery chime no-audio test failed');

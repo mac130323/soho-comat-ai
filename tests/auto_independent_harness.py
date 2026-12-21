@@ -253,6 +253,10 @@ EPILOGUE = r"""
 
   // 0. initial state
   check('initial warning hidden', E.autoWarning.hidden === true);
+  // v15: 📸 new-photo chime toggle/status defaults + functions exist
+  check('v15 new-photo sound toggle default ON', E.newPhotoSoundToggle.checked === true);
+  check('v15 photo chime status line shows 켜짐', E.photoChimeLine.textContent.indexOf('📸 새 사진 알림음: 켜짐') >= 0 && E.photoChimeLine.textContent.indexOf('딩동') >= 0, E.photoChimeLine.textContent);
+  check('v15 new-photo chime functions exist', typeof playNewPhotoChime === 'function' && typeof announceNewPhoto === 'function' && typeof unlockDiscoveryAudio === 'function');
   check('initial both panels placeholder', E.autoCandListC2.innerHTML === '' && E.autoCandListC3.innerHTML === '');
   check('initial manual panels hidden (no show class)', !E.viewerPanel.classList.contains('show') && !E.resultPanel.classList.contains('show'));
 
@@ -365,6 +369,9 @@ EPILOGUE = r"""
   const ccallHi1 = __engineCalls.filter((c) => c.cam === 'HI1A')[0];
   check('HI1A engine call uses 1024 orig and 40-min gap', !!ccallHi1 && ccallHi1.origSize === 1024 && ccallHi1.gapMin === 40, JSON.stringify(ccallHi1));
   check('C2/C3 panels untouched by the new cameras', E.autoCandListC2.innerHTML === c2 && E.autoCandListC3.innerHTML === c3 && E.autoFilesC2.innerHTML === f2 && E.autoFilesC3.innerHTML === f3);
+  // v15: every camera here had a confirmed >=70 candidate -> discovery chime branch only,
+  // so the new-photo chime line must never have been triggered.
+  check('v15 confirmed auto runs (all 6 cameras) never fire the new-photo chime line', E.photoChimeLine.textContent.indexOf('새 사진 도착') < 0, E.photoChimeLine.textContent);
 
   globalThis.__results = results;
   if (results.some((r) => r.indexOf('FAIL') === 0)) throw new Error('auto independent smoke test failed');

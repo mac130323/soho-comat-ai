@@ -2,7 +2,7 @@
 
 **6개 카메라**(LASCO C2·C3, GOES-19 CCOR-1, SOLAR-1 CCOR-2, STEREO-A COR2-A·HI1-A)의 연속 사진 3장을 고르면, **서버 없이 브라우저 안에서** 혜성 후보 궤적과 Sungrazer 보고용 좌표를 뽑아 주는 정적 웹앱(PWA)입니다.
 
-- 기존 Flask 백엔드(`app.py`)의 탐지·점수 로직을 순수 JavaScript(`engine.js`, Canvas + TypedArray)로 1:1 포팅했고, v13에서 카메라별 프로파일(태양 중심·차폐막/시야 마스크·프레임 간격·속도 분포·텍스트 마스크)을 양쪽 엔진에 동일하게 적용했습니다. v14에서는 위성 수신 갭으로 프레임 간격이 크게 점프할 때 가짜 후보를 잡지 않도록 **정상 연속 3장(12분/15분/40분 간격) 필터**와 엔진의 **비균일 간격(cadence) 가드**를 추가했습니다.
+- 기존 Flask 백엔드(`app.py`)의 탐지·점수 로직을 순수 JavaScript(`engine.js`, Canvas + TypedArray)로 1:1 포팅했고, v13에서 카메라별 프로파일(태양 중심·차폐막/시야 마스크·프레임 간격·속도 분포·텍스트 마스크)을 양쪽 엔진에 동일하게 적용했습니다. v14에서는 위성 수신 갭으로 프레임 간격이 크게 점프할 때 가짜 후보를 잡지 않도록 **정상 연속 3장(12분/15분/40분 간격) 필터**와 엔진의 **비균일 간격(cadence) 가드**를 추가했습니다. v15에서는 자동모드에서 새 사진 3장(`latest_key`)이 올라와 분석을 마쳤는데 70점 이상 확실 후보가 없을 때, 기존 4음 발견 차임벨과 구분되는 **짧고 산뜻한 2음 딩동 새 사진 도착 알림음**(`playNewPhotoChime`, G5→B5, 사인파, 약 0.35초)을 울려 줍니다.
 - 2000~2026년 Sungrazer LASCO C2/C3 4,409건 + CCOR-1 709건 + CCOR-2 141건 + STEREO 확인 114건(좌표 없음) 학습 모델(`comet_model.json`, 약 84 KB)을 그대로 포함했습니다.
 - GitHub Pages 같은 정적 호스팅에 폴더째 올리면 바로 동작합니다. 설치(PWA)하면 오프라인에서도 분석할 수 있습니다.
 
@@ -19,8 +19,9 @@
 | 점수 | fit 20 + 밝기 일관성 8 + 강도 8 + 품질(SNR) 12 + 혜성군 유사도(mixture) 18 + 형태(morph_model) 14 + 속도 타당성 20, 배경 별은 ×0.30(LASCO만) |
 | 필터 | 배경 별(+X 수평 드리프트) 분리, 70점 이상 확실 후보(최대 5), 70점 미만 약한 후보는 기본 접힘 토글 버튼(`약한 후보 N개 보기 ▾`, 최대 10개, 블링크용 `pts_512`·좌표·속도·혜성군 포함)으로 펼쳐 확인 |
 | 대조 | 모델에 담긴 2026년 정규화 보고 80건 궤적(1024 UL 폴리라인)과 기하학적 대조(방향·속도·태양방향·거리 40px). CCOR/STEREO는 좌표계가 달라 LASCO 대조 대상에서 제외됨을 결과 카드에 표시 |
-| 자동모드 | 6개 카메라 각각의 자동모드 슬라이드 토글(`C2`, `C3`, `CCOR-1`, `CCOR-2`, `COR2-A`, `HI1-A` 자동모드). 켜면 바로 1회 확인 후 15초마다 새 사진 확인(같은 3장이면 재분석 생략). **v14 정상 연속 3장 필터**(`pickConsecutive3` / `_pick_consecutive_3`): 카메라별 기준 간격(C2/C3 12분 → 6~24분, CCOR-1/CCOR-2/COR2-A 15분 → 7.5~30분, HI1-A 40분 → 20~80분) 안에 들어오는 인접 간격의 **가장 최신 연속 3장**만 분석합니다. 맨 끝에 위성 수신 갭(예: `00:36 → 03:48 → 04:00`, 192분 점프)이 끼면 그 직전 정상 연속 3장(`00:12, 00:24, 00:36`)을 유지하고 상태줄에 `⏳ 위성 수신 갭 감지 (최신 04:00 · 연속 3장 대기 중, 직전 연속 3장 유지)`를 표시합니다. 하루 전체에 연속 3장이 없으면 분석하지 않고 `⏳ 정상 연속 3장(12분/15분/40분 간격) 대기 중` 상태로 대기합니다. 소스: C2/C3 NASA SOHO `REPROCESSING/Completed/{YYYY}/{c2\|c3}/{YYYYMMDD}/`, CCOR-1/CCOR-2 NOAA SWPC `products/ccor{1,2}/jpegs.json`(직접 CORS), STEREO-A NRL SECCHI `png/a/{cor2\|hi}/{YYYY}/{YYYYMMDD}/1024/`(r.jina.ai 목록 + images.weserv.nl PNG). 각 카메라가 자기만의 결과 카드(`📡 … 실시간 감시 결과`)에 ① 최신 3장 파일명·UTC/KST 시각, ② 미니 블링크 비교기(프레임 전환·재생), ③ 확실 후보(70점+)·약한 후보 펼치기 토글·배경별 수, ④ 공식 사진 폴더 링크를 따로 표시. 2개 이상 카메라를 동시에 켜면 `⚡ 여러 카메라 동시 자동 감시 중 …` 배너. `☀️ 화면 안 꺼짐`(Screen Wake Lock), `🔔 발견 알림음`(Web Audio C5-E5-G5-C6 차임벨, 기본 ON)·`🔊 소리 테스트` 버튼도 그대로 |
+| 자동모드 | 6개 카메라 각각의 자동모드 슬라이드 토글(`C2`, `C3`, `CCOR-1`, `CCOR-2`, `COR2-A`, `HI1-A` 자동모드). 켜면 바로 1회 확인 후 15초마다 새 사진 확인(같은 3장이면 재분석 생략). **v14 정상 연속 3장 필터**(`pickConsecutive3` / `_pick_consecutive_3`): 카메라별 기준 간격(C2/C3 12분 → 6~24분, CCOR-1/CCOR-2/COR2-A 15분 → 7.5~30분, HI1-A 40분 → 20~80분) 안에 들어오는 인접 간격의 **가장 최신 연속 3장**만 분석합니다. 맨 끝에 위성 수신 갭(예: `00:36 → 03:48 → 04:00`, 192분 점프)이 끼면 그 직전 정상 연속 3장(`00:12, 00:24, 00:36`)을 유지하고 상태줄에 `⏳ 위성 수신 갭 감지 (최신 04:00 · 연속 3장 대기 중, 직전 연속 3장 유지)`를 표시합니다. 하루 전체에 연속 3장이 없으면 분석하지 않고 `⏳ 정상 연속 3장(12분/15분/40분 간격) 대기 중` 상태로 대기합니다. 소스: C2/C3 NASA SOHO `REPROCESSING/Completed/{YYYY}/{c2\|c3}/{YYYYMMDD}/`, CCOR-1/CCOR-2 NOAA SWPC `products/ccor{1,2}/jpegs.json`(직접 CORS), STEREO-A NRL SECCHI `png/a/{cor2\|hi}/{YYYY}/{YYYYMMDD}/1024/`(r.jina.ai 목록 + images.weserv.nl PNG). 각 카메라가 자기만의 결과 카드(`📡 … 실시간 감시 결과`)에 ① 최신 3장 파일명·UTC/KST 시각, ② 미니 블링크 비교기(프레임 전환·재생), ③ 확실 후보(70점+)·약한 후보 펼치기 토글·배경별 수, ④ 공식 사진 폴더 링크를 따로 표시. 2개 이상 카메라를 동시에 켜면 `⚡ 여러 카메라 동시 자동 감시 중 …` 배너. `☀️ 화면 안 꺼짐`(Screen Wake Lock), `🔔 발견 알림음`(Web Audio C5-E5-G5-C6 차임벨, 기본 ON)·`🔊 소리 테스트` 버튼, `📸 새 사진 알림음`(G5→B5 2음 딩동, 기본 ON)·`🔊 새 사진 소리` 버튼도 그대로 |
 | 시간 점프 가드 (v14) | 수동 업로드·일반 분석에서도 `gap12`/`gap23` 비율이 2.0을 넘거나 `gap_min`이 기준 간격의 2배를 넘으면 비정상 시간 점프로 간주해 `is_uniform_cadence: false`·`cadence_warning` 안내를 내려주고 점수에 ×0.75 감점을 적용합니다(71.6점 → 53.7점처럼 70점+ 확실 후보 승격에서 제외). 정상 간격(기존 10개 시나리오)은 영향받지 않습니다. |
+| 새 사진 알림음 (v15) | 자동모드(6개 카메라 모두: C2·C3·CCOR-1·CCOR-2·COR2-A·HI1-A)에서 새 3장 키(`latest_key`)를 받아 분석을 마쳤을 때, **70점 이상 확실 후보가 발견되면 기존 4음 발견 차임벨(`playDiscoveryChime`, C5-E5-G5-C6)만** 울리고 **두 소리가 겹치지 않게** 하며, 확실 후보가 없으면 **짧은 2음 새 사진 딩동(`playNewPhotoChime`, G5 783.99Hz → B5 987.77Hz, 사인파, 약 0.35초)**이 울립니다. `변화 없음 · 최신 3장 그대로`로 스킵될 때는 울리지 않습니다. 토글 `📸 새 사진 알림음`(`newPhotoSoundToggle`, 기본 ON, localStorage `sohoNewPhotoSound`), 테스트 버튼 `🔊 새 사진 소리`(`testPhotoChimeBtn`), 상태줄 `photoChimeLine`을 제공하며, 자동모드 토글을 켜거나 테스트 버튼을 누르면 `unlockDiscoveryAudio()`로 모바일 브라우저 오디오 잠금을 함께 풉니다. |
 
 ## 자동모드와 CORS
 
@@ -54,8 +55,8 @@ tools/make_icons.py 아이콘 생성 스크립트
 
 ## 버전 규칙
 
-- 화면 상단 헤더에 현재 버전 배지(`v14`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v14';` 상수를 그대로 따릅니다.
-- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v14` → `v15`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v14` → `soho-comet-ai-shell-v15`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
+- 화면 상단 헤더에 현재 버전 배지(`v15`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v15';` 상수를 그대로 따릅니다.
+- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v15` → `v16`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v15` → `soho-comet-ai-shell-v16`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
 - Pickle 미니앱 페이지(`SOHO 혜성 AI 탐색기`)도 같은 `APP_VERSION` 배지를 쓰며, 두 페이지와 `sw.js`의 버전 일치는 `tests/version_sync_harness.py`가 자동 검사합니다.
 
 ## 로컬에서 실행
@@ -85,11 +86,13 @@ python3 tests/weak_toggle_harness.py ../../mini-apps/soho-comet-ai/index.html  #
 python3 tests/version_sync_harness.py  # 🏷️ 화면 버전 배지·APP_VERSION·sw.js CACHE_NAME 일치 검사 (PWA+미니앱)
 python3 tests/cache_bust_harness.py  # 🧹 r.jina.ai 실시간 목록 캐시 우회(?_t= + X-No-Cache) 회귀 검사
 python3 tests/time_jump_gap_harness.py  # ⏳ v14 정상 연속 3장 선택·시간 점프 차단·비균일 간격 감점 검사 (PWA+미니앱+JS/Python)
+python3 tests/new_photo_chime_harness.py  # 📸 v15 새 사진 알림음·6개 카메라 자동모드 검사 (PWA)
+python3 tests/new_photo_chime_harness.py ../../mini-apps/soho-comet-ai/index.html  # 같은 테스트를 Pickle 미니앱 페이지에
 ```
 
 검증 결과: 10개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성, v13 CCOR1/CCOR2/COR2A/HI1A 실사진 3프레임) 모두 필드 단위 완전 일치
 (후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값·카메라 프로파일·v14 cadence 필드 포함), `knownMatch`·`speedPlausibility`(6개 카메라 경계 스윕)·`parseReportsHtml` 단위 테스트 통과.
-Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 47/47·미니앱 39/39, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10, v14 시간 점프 가드 하네스 50/50 통과.
+Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 51/51·미니앱 43/43, 발견 알림음 하네스 PWA 65/65·미니앱 65/65, 약한 후보 토글 하네스 PWA 36/36·미니앱 34/34, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10, v14 시간 점프 가드 하네스 50/50, v15 새 사진 알림음 하네스 PWA 49/49·미니앱 49/49 통과.
 
 ## 개인정보
 

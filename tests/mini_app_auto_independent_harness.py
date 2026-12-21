@@ -229,6 +229,10 @@ EPILOGUE = r"""
 
   check('initial warning hidden', E.autoWarning.hidden === true);
   check('initial both panels placeholder', E.autoCandListC2.innerHTML === '' && E.autoCandListC3.innerHTML === '');
+  // v15: 📸 new-photo chime toggle/status defaults + functions exist
+  check('v15 new-photo sound toggle default ON (mini)', E.newPhotoSoundToggle.checked === true);
+  check('v15 photo chime status line shows 켜짐 (mini)', E.photoChimeLine.textContent.indexOf('📸 새 사진 알림음: 켜짐') >= 0 && E.photoChimeLine.textContent.indexOf('딩동') >= 0, E.photoChimeLine.textContent);
+  check('v15 new-photo chime functions exist (mini)', typeof playNewPhotoChime === 'function' && typeof announceNewPhoto === 'function' && typeof unlockDiscoveryAudio === 'function');
 
   setToggle('autoC2', true);
   setToggle('autoC3', true);
@@ -321,6 +325,9 @@ EPILOGUE = r"""
   check('HI1A auto finished (mini)', E.autoLineHI1A.textContent.indexOf('분석 완료') >= 0 && E.autoFilesHI1A.innerHTML.indexOf('20261218_232831_tbh1A.png') >= 0 && E.autoCandListHI1A.innerHTML.indexOf('84.4') >= 0, E.autoLineHI1A.textContent);
   const acall3 = __analyzeCalls.filter((c) => c.cam === 'HI1A')[0];
   check('HI1A analyze call sends orig_size 1024 + gap_min 40', !!acall3 && acall3.orig_size === 1024 && acall3.gap_min === 40, JSON.stringify(acall3));
+  // v15: every camera here had a confirmed >=70 candidate -> discovery chime branch only,
+  // so the new-photo chime line must never have been triggered.
+  check('v15 confirmed auto runs (all 6 cameras, mini) never fire the new-photo chime line', E.photoChimeLine.textContent.indexOf('새 사진 도착') < 0, E.photoChimeLine.textContent);
 
   globalThis.__results = results;
   if (results.some((r) => r.indexOf('FAIL') === 0)) throw new Error('mini-app auto independent smoke test failed');

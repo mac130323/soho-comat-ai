@@ -10,8 +10,9 @@ and checks, for both the GitHub Pages PWA and the Pickle mini-app page:
     candidates on that panel's blink canvas; tapping again collapses it
   - manual, C2 auto and C3 auto each own independent weak toggles
   - the expanded state is preserved per panel across auto-mode re-renders
-  - chime + discovery banner fire ONLY for confirmed >=70 candidates, never for weak-only
-    analyses (manual analysis never rings/chimes either)
+  - discovery chime + discovery banner fire ONLY for confirmed >=70 candidates; weak-only
+    auto analyses on new photos ring ONLY the v15 2-note new-photo chime (never the discovery
+    chime or banner), and manual analysis never rings/chimes either
   - the .weak-toggle CSS keeps a 44px touch target
   - the weak payload keeps pts_512 (blink-compatible coords) and is capped at 10
 
@@ -105,7 +106,7 @@ function makeEl(tag, id) {
   return el;
 }
 
-const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','discoverySoundToggle','testChimeBtn','autoLineC2','autoLineC3','wakeLine','chimeLine','discoveryBanner','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
+const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','discoverySoundToggle','testChimeBtn','newPhotoSoundToggle','testPhotoChimeBtn','photoChimeLine','autoLineC2','autoLineC3','wakeLine','chimeLine','discoveryBanner','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
 const els = {};
 function reg(id, tag) { const e = makeEl(tag || 'div', id); els[id] = e; return e; }
 ids.forEach((id) => {
@@ -129,6 +130,7 @@ ids.forEach((id) => {
 els.autoWarning.hidden = true;
 els.discoveryBanner.hidden = true;
 els.discoverySoundToggle.checked = true;
+els.newPhotoSoundToggle.checked = true; // v15: <input id="newPhotoSoundToggle" ... checked>
 els.autoViewerC2.hidden = true;
 els.autoViewerC3.hidden = true;
 els.autoViewerCCOR1.hidden = true;
@@ -407,7 +409,7 @@ EPILOGUE = r"""
   c2.btn.dispatch('click');
   check('C3 and C2 auto: both collapse back', c3.list.hidden === true && c2.list.hidden === true && c3.btn.textContent === '약한 후보 2개 보기 ▾' && c2.btn.textContent === '약한 후보 2개 보기 ▾');
 
-  // 4. WEAK-ONLY auto result (<70): no chime, no new banner
+  // 4. WEAK-ONLY auto result (<70): v15 rings ONLY the 2-note new-photo chime, no discovery chime, no new banner
   setToggle('autoC2', false);
   setToggle('autoC3', false);
   const oscBeforeWeak = A.oscs.length; // 16
@@ -417,8 +419,10 @@ EPILOGUE = r"""
   setToggle('autoC2', true);
   line = await waitLine('C2', ['확실 후보 0개']);
   check('C2 weak-only auto result shows 0 confirmed, no discovery alert', has(line, '분석 완료') && has(line, '확실 후보 0개') && !has(line, '혜성 의심 후보 발견!'), line);
-  check('C2 weak-only result does NOT ring chime', A.oscs.length === oscBeforeWeak, 'oscs=' + A.oscs.length);
-  check('C2 weak-only result does NOT fire a new banner', E.discoveryBanner.textContent === bannerBeforeWeak && !has(E.discoveryBanner.textContent, '64.2'), E.discoveryBanner.textContent);
+  check('C2 weak-only result rings ONLY the 2-note new-photo chime (no discovery chime)', A.oscs.length === oscBeforeWeak + 2, 'oscs=' + A.oscs.length);
+  const weakPhotoFreqs = A.oscs.slice(oscBeforeWeak).map((o) => o.freq);
+  check('C2 weak-only new-photo chime is G5 -> B5 (2 oscillators)', weakPhotoFreqs.length === 2 && weakPhotoFreqs[0] === 783.99 && weakPhotoFreqs[1] === 987.77, JSON.stringify(weakPhotoFreqs));
+  check('C2 weak-only result does NOT fire a new discovery banner', E.discoveryBanner.textContent === bannerBeforeWeak && !has(E.discoveryBanner.textContent, '64.2'), E.discoveryBanner.textContent);
   const c2w = weakParts(E.autoCandListC2);
   check('C2 weak-only panel shows 미발견 + collapsed weak toggle', has(E.autoCandListC2.innerHTML, '미발견') && c2w.btn && c2w.list && c2w.btn.textContent === '약한 후보 2개 보기 ▾' && c2w.list.hidden === true);
   c2w.btn.dispatch('click');
@@ -430,7 +434,7 @@ EPILOGUE = r"""
   setToggle('autoC2', false);
   setToggle('autoC2', true);
   line = await waitLine('C2', ['분석 완료']);
-  check('C2 new confirmed files ring chime once more', A.oscs.length === oscBeforeWeak + 8, 'oscs=' + A.oscs.length);
+  check('C2 new confirmed files ring chime once more (discovery chime only, +8)', A.oscs.length === oscBeforeWeak + 10, 'oscs=' + A.oscs.length);
   const c2r = weakParts(E.autoCandListC2);
   check('C2 expanded weak state preserved across auto re-render', c2r.btn && c2r.list && c2r.list.hidden === false && c2r.btn.textContent === '약한 후보 2개 접기 ▴' && c2r.btn.getAttribute('aria-expanded') === 'true');
 
@@ -441,7 +445,7 @@ EPILOGUE = r"""
   setToggle('autoC3', false);
   setToggle('autoC3', true);
   line = await waitLine('C3', ['확실 후보 0개']);
-  check('C3 weak-only result does NOT ring chime or new banner', has(line, '확실 후보 0개') && !has(line, '혜성 의심 후보 발견!') && A.oscs.length === oscBeforeWeak + 8 && E.discoveryBanner.textContent.indexOf('61.3') < 0, line + ' / ' + E.discoveryBanner.textContent);
+  check('C3 weak-only result rings only the 2-note new-photo chime (no discovery chime or new banner)', has(line, '확실 후보 0개') && !has(line, '혜성 의심 후보 발견!') && A.oscs.length === oscBeforeWeak + 12 && A.oscs[oscBeforeWeak + 11].freq === 987.77 && E.discoveryBanner.textContent.indexOf('61.3') < 0, line + ' / ' + E.discoveryBanner.textContent);
 
   globalThis.__results = results;
   if (results.some((r) => r.indexOf('FAIL') === 0)) throw new Error('weak toggle test failed');

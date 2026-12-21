@@ -462,6 +462,13 @@
     .chime-test-btn:active { transform: scale(0.97); opacity: 0.85; }
     .chime-test-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
 
+    /* v15: new photo chime switch (📸) — soft pink glow to tell it apart from the discovery chime */
+    .photo-chime-label { color: #fbcfe8; }
+    .photo-chime-label .switch input:checked + .slider-track {
+      background: linear-gradient(135deg, #f472b6, #a78bfa);
+      box-shadow: 0 0 14px rgba(244, 114, 182, 0.45);
+    }
+
     .discovery-banner {
       background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(56, 189, 248, 0.18));
       border: 1px solid rgba(250, 204, 21, 0.55);
@@ -753,7 +760,7 @@
   <main class="app">
     <header class="header">
       <div class="title-wrap">
-        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v14</span></h1>
+        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v15</span></h1>
         <div class="sub-txt">6개 카메라 연속 3장 분석 (LASCO C2·C3 · CCOR-1·2 · STEREO-A COR2·HI1) · 1024 좌표 추출 · 기등록 혜성 대조</div>
         <div class="learned-pill" id="learnedBadge">🧠 실제 혜성 학습 정보 불러오는 중...</div>
         <div class="learned-detail" id="learnedDetail"></div>
@@ -830,6 +837,11 @@
             <span>🔔 발견 알림음</span>
           </label>
           <button class="chime-test-btn" id="testChimeBtn" type="button">🔊 소리 테스트</button>
+          <label class="switch-label photo-chime-label">
+            <span class="switch"><input type="checkbox" id="newPhotoSoundToggle" checked /><span class="slider-track"></span></span>
+            <span>📸 새 사진 알림음</span>
+          </label>
+          <button class="chime-test-btn" id="testPhotoChimeBtn" type="button">🔊 새 사진 소리</button>
         </div>
         <div class="auto-line" id="autoLineC2">C2 자동모드: 꺼짐</div>
         <div class="auto-line" id="autoLineC3">C3 자동모드: 꺼짐</div>
@@ -839,6 +851,7 @@
         <div class="auto-line" id="autoLineHI1A">HI1-A 자동모드: 꺼짐</div>
         <div class="auto-line" id="wakeLine">☀️ 화면 안 꺼짐: 꺼짐</div>
         <div class="auto-line" id="chimeLine">🔔 발견 알림음: 켜짐 · 70점 이상 확실 후보를 찾으면 알려줘요</div>
+        <div class="auto-line" id="photoChimeLine">📸 새 사진 알림음: 켜짐 · 새 사진이 올라오면 딩동으로 알려줘요</div>
       </div>
 
       <div class="btn-row">
@@ -1081,7 +1094,7 @@
   <script src="engine.js"></script>
   <script>
     // 화면 버전 — 업데이트할 때마다 이 상수와 sw.js CACHE_NAME을 1씩 함께 올립니다.
-    const APP_VERSION = 'v14';
+    const APP_VERSION = 'v15';
     (function syncAppVersionBadge() {
       const badge = document.getElementById('appVersionBadge');
       if (badge) badge.textContent = APP_VERSION;
@@ -1921,9 +1934,12 @@
         st.lastCheck = new Date();
         const gapTail = st.gapNotice ? ` · ${st.gapNotice}` : '';
         if (confirmed.length > 0) {
+          // v15: a confirmed (>=70) discovery plays ONLY the 4-note discovery chime (never overlapped).
           announceDiscovery(cam, data, confirmed);
           st.status = `분석 완료 · 🔔 혜성 의심 후보 발견! 확실 후보 ${confirmed.length}개 · 배경별 ${bgCount}개${gapTail}`;
         } else {
+          // v15: new photos arrived and were analyzed, but no confirmed candidate -> soft 2-note new-photo ding-dong.
+          announceNewPhoto(cam, names);
           st.status = `분석 완료 · 확실 후보 0개 · 배경별 ${bgCount}개${gapTail}`;
         }
         renderAutoUI(cam);
@@ -2107,6 +2123,116 @@
       });
     }
     renderChimeUI();
+
+    // ------------------------------------------------------------------
+    // 📸 새 사진 도착 알림음 (v15, Web Audio API, no audio files)
+    // A short, bright 2-note "ding-dong" (G5 783.99Hz -> B5 987.77Hz, soft sine,
+    // ~0.35 s) plays when auto mode analyzes newly arrived frames and finds NO
+    // confirmed (>=70 point) candidate. When a confirmed candidate IS found, the
+    // 4-note discovery chime above plays alone so the two sounds never overlap.
+    // ------------------------------------------------------------------
+    let newPhotoSoundEnabled = true;
+    let photoChimeNote = '';
+    const newPhotoSoundToggle = document.getElementById('newPhotoSoundToggle');
+    const testPhotoChimeBtn = document.getElementById('testPhotoChimeBtn');
+    const photoChimeLine = document.getElementById('photoChimeLine');
+    const NEW_PHOTO_SOUND_PREF_KEY = 'sohoNewPhotoSound';
+
+    function readPrefBool(key, fallback) {
+      try {
+        if (typeof localStorage === 'undefined' || !localStorage) return fallback;
+        const v = localStorage.getItem(key);
+        if (v === '0' || v === 'false') return false;
+        if (v === '1' || v === 'true') return true;
+      } catch (e) { /* storage may be blocked */ }
+      return fallback;
+    }
+
+    function writePrefBool(key, value) {
+      try {
+        if (typeof localStorage === 'undefined' || !localStorage) return;
+        localStorage.setItem(key, value ? '1' : '0');
+      } catch (e) { /* ignore storage failure */ }
+    }
+
+    function playNewPhotoChime() {
+      const ctx = getDiscoveryAudioContext();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) { /* ignore resume failure */ }
+      }
+      try {
+        const now = (ctx.currentTime || 0) + 0.03;
+        const master = ctx.createGain();
+        master.gain.value = 0.85;
+        master.connect(ctx.destination);
+        const notes = [
+          { f: 783.99, t: 0.00, dur: 0.16, gain: 0.10 }, // G5 (딩)
+          { f: 987.77, t: 0.14, dur: 0.21, gain: 0.11 }  // B5 (동)
+        ];
+        notes.forEach((n) => {
+          const osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(n.f, now + n.t);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, now + n.t);
+          gain.gain.exponentialRampToValueAtTime(n.gain, now + n.t + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+          osc.connect(gain);
+          gain.connect(master);
+          osc.start(now + n.t);
+          osc.stop(now + n.t + n.dur + 0.03);
+        });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function renderPhotoChimeUI(note) {
+      if (note !== undefined) photoChimeNote = note;
+      if (!photoChimeLine) return;
+      const stateTxt = newPhotoSoundEnabled ? '켜짐' : '꺼짐';
+      const tail = photoChimeNote || '새 사진이 올라오면 딩동으로 알려줘요';
+      photoChimeLine.textContent = `📸 새 사진 알림음: ${stateTxt} · ${tail}`;
+      photoChimeLine.classList.toggle('on', newPhotoSoundEnabled);
+    }
+
+    function announceNewPhoto(cam, names) {
+      const list = names || [];
+      const last = list.length ? list[list.length - 1] : '';
+      const note = `📸 새 사진 도착! (${cam}${last ? ' · ' + last : ''})`;
+      renderPhotoChimeUI(note);
+      if (newPhotoSoundEnabled) {
+        unlockDiscoveryAudio();
+        playNewPhotoChime();
+      }
+      return note;
+    }
+
+    if (newPhotoSoundToggle) {
+      newPhotoSoundEnabled = readPrefBool(NEW_PHOTO_SOUND_PREF_KEY, true);
+      newPhotoSoundToggle.checked = newPhotoSoundEnabled; // default ON (matches checked in markup)
+      newPhotoSoundToggle.addEventListener('change', () => {
+        newPhotoSoundEnabled = newPhotoSoundToggle.checked;
+        writePrefBool(NEW_PHOTO_SOUND_PREF_KEY, newPhotoSoundEnabled);
+        if (newPhotoSoundEnabled) unlockDiscoveryAudio();
+        renderPhotoChimeUI();
+      });
+    }
+    if (testPhotoChimeBtn) {
+      testPhotoChimeBtn.addEventListener('click', () => {
+        unlockDiscoveryAudio();
+        const ok = playNewPhotoChime();
+        renderPhotoChimeUI(ok
+          ? '🔊 새 사진 소리 테스트 재생! 새 사진이 올라오면 이 딩동 소리가 울려요'
+          : '이 브라우저에서는 소리를 재생할 수 없어요 (Web Audio 미지원)');
+      });
+    }
+    renderPhotoChimeUI();
 
     // ------------------------------------------------------------------
     // ☀️ 화면 안 꺼짐 (Screen Wake Lock API)
