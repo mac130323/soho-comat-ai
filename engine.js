@@ -30,6 +30,17 @@
   var HARD_LO_FACTOR = 0.70;     // hard speed bound = factor * p0.5 of the 2000-2026 learned distribution
   var HARD_HI_FACTOR = 1.35;     // hard speed bound = factor * p99.5
 
+  // ---- v14: normal consecutive-3 cadence (anti time-jump) ----
+  // Nominal frame spacing per camera (minutes). A consecutive pair must fall within
+  // [0.5 * nominal, 2.0 * nominal]; jumps outside that window are satellite data gaps.
+  var NOMINAL_GAP_MIN = { C2: 12.0, C3: 12.0, CCOR1: 15.0, CCOR2: 15.0, COR2A: 15.0, HI1A: 40.0 };
+  var CADENCE_GAP_FACTOR_LO = 0.5;
+  var CADENCE_GAP_FACTOR_HI = 2.0;
+  var CADENCE_RATIO_MAX = 2.0;   // max(gap12,gap23)/min(gap12,gap23) above this = non-uniform
+  var CADENCE_PENALTY = 0.75;    // score multiplier when the frame cadence is non-uniform
+  var CADENCE_WARNING = '⚠️ 비정상 시간 점프(프레임 간격 불균일) — 확실 후보 승격 점수 감점';
+  var WAITING_MESSAGE = '⏳ 정상 연속 3장(12분/15분/40분 간격) 대기 중';
+
   // Fallbacks if the learned model is missing (values learned from 2000-2026 Sungrazer data, 1024-px/hr).
   // Geometry values are in the 512x512 analysis space; model.cameras overrides them when present.
   //   cx/cy      : Sun centre (for cos_sun / r_start)
@@ -81,6 +92,124 @@
   }
 
   var W = 512, H = 512, NPIX = W * H;
+
+  // ------------------------------------------------------------------------
+  // v14: frame timestamp / normal consecutive-3 cadence helpers
+  // ------------------------------------------------------------------------
+
+  // File names: SOHO 20261221_0036_c2_1024.jpg, SWPC 20261221_0030_ccor1_1024by960.jpg,
+  // SECCHI 20261218_220831_dbc2A.png -> UTC epoch milliseconds, or null.
+  function parseFrameTime(name) {
+    var m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})?/.exec(String(name === undefined || name === null ? '' : name));
+    if (!m) return null;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], m[6] ? +m[6] : 0);
+  }
+
+  function fmtHHMMUTC(ms) {
+    var d = new Date(ms);
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+  }
+
+  function nominalGapMin(camera) {
+    var cam = normalizeCamera(camera);
+    return Object.prototype.hasOwnProperty.call(NOMINAL_GAP_MIN, cam) ? NOMINAL_GAP_MIN[cam] : ASSUMED_FRAME_GAP_MIN;
+  }
+
+  /**
+   * Pick the most recent NORMAL consecutive 3 frames from a chronological file-name list.
+   * Two adjacent gaps must each fall in [0.5, 2.0] * nominal gap for the camera
+   * (C2/C3 6-24 min, CCOR1/CCOR2/COR2A 7.5-30 min, HI1A 20-80 min).
+   * If the newest frames sit after a data gap, the previous normal triple is kept
+   * (status 'gap_jump'); if the whole list has no normal triple, status 'waiting'.
+   * Returns { ok, status, camera, files, indices, nominal_gap_min, allowed_gap_min, gaps_min,
+   *           latest, latest_time, skipped_count, message }.
+   */
+  function pickConsecutive3(names, camera) {
+    var cam = normalizeCamera(camera);
+    var nominal = nominalGapMin(cam);
+    var lo = nominal * CADENCE_GAP_FACTOR_LO;
+    var hi = nominal * CADENCE_GAP_FACTOR_HI;
+    var list = [];
+    var src = names || [];
+    for (var k = 0; k < src.length; k++) {
+      var t = parseFrameTime(src[k]);
+      if (t !== null) list.push({ name: String(src[k]), t: t });
+    }
+    list.sort(function (a, b) { return a.t - b.t; });
+    var uniq = [];
+    for (k = 0; k < list.length; k++) {
+      if (!uniq.length || list[k].t !== uniq[uniq.length - 1].t) uniq.push(list[k]);
+    }
+    var res = {
+      ok: false, status: 'waiting', camera: cam, files: [], indices: null,
+      nominal_gap_min: nominal, allowed_gap_min: [lo, hi], gaps_min: null,
+      latest: uniq.length ? uniq[uniq.length - 1].name : null,
+      latest_time: uniq.length ? fmtHHMMUTC(uniq[uniq.length - 1].t) : null,
+      skipped_count: 0, message: WAITING_MESSAGE
+    };
+    for (var i = uniq.length - 3; i >= 0; i--) {
+      var g1 = (uniq[i + 1].t - uniq[i].t) / 60000.0;
+      var g2 = (uniq[i + 2].t - uniq[i + 1].t) / 60000.0;
+      if (g1 >= lo && g1 <= hi && g2 >= lo && g2 <= hi) {
+        res.ok = true;
+        res.files = [uniq[i].name, uniq[i + 1].name, uniq[i + 2].name];
+        res.indices = [i, i + 1, i + 2];
+        res.gaps_min = [pyRound(g1, 2), pyRound(g2, 2)];
+        res.skipped_count = uniq.length - (i + 3);
+        if (i + 2 === uniq.length - 1) {
+          res.status = 'ok';
+          res.message = '';
+        } else {
+          res.status = 'gap_jump';
+          res.message = '⏳ 위성 수신 갭 감지 (최신 ' + res.latest_time + ' · 연속 3장 대기 중, 직전 연속 3장 유지)';
+        }
+        return res;
+      }
+    }
+    return res;
+  }
+
+  // Adjacent gaps (minutes) of a chosen 3-file triple -> [gap12, gap23], or [null, null].
+  function frameGapsMin(names) {
+    var arr = names || [];
+    if (arr.length !== 3) return [null, null];
+    var t0 = parseFrameTime(arr[0]), t1 = parseFrameTime(arr[1]), t2 = parseFrameTime(arr[2]);
+    if (t0 === null || t1 === null || t2 === null) return [null, null];
+    return [pyRound((t1 - t0) / 60000.0, 2), pyRound((t2 - t1) / 60000.0, 2)];
+  }
+
+  /**
+   * v14 cadence guard for manual/general analysis: a frame gap above 2x the camera's nominal
+   * gap, or gap12/gap23 ratio above 2.0, marks the run as a time jump (is_uniform_cadence=false)
+   * and discounts candidate scores so noise cannot be promoted to a confident (70+) candidate.
+   */
+  function evaluateCadence(gapMin, camera, gap12, gap23) {
+    var nominal = nominalGapMin(camera);
+    function toNum(v) {
+      if (v === undefined || v === null || v === '') return null;
+      var x = parseFloat(v);
+      return isFinite(x) ? x : null;
+    }
+    var eff = toNum(gapMin);
+    var g12 = toNum(gap12);
+    var g23 = toNum(gap23);
+    var ratioRaw = null;
+    if (g12 !== null && g23 !== null && g12 > 0 && g23 > 0) {
+      ratioRaw = Math.max(g12, g23) / Math.min(g12, g23);
+    }
+    var nonuniform = false;
+    if (eff !== null && eff > CADENCE_GAP_FACTOR_HI * nominal) nonuniform = true;
+    if (ratioRaw !== null && ratioRaw > CADENCE_RATIO_MAX) nonuniform = true;
+    return {
+      is_uniform: !nonuniform,
+      nominal: nominal,
+      penalty: nonuniform ? CADENCE_PENALTY : 1.0,
+      warning: nonuniform ? CADENCE_WARNING : '',
+      gap12: g12, gap23: g23,
+      ratio: ratioRaw === null ? null : pyRound(ratioRaw, 2)
+    };
+  }
 
   // ------------------------------------------------------------------------
   // Small numeric helpers (match Python/numpy semantics)
@@ -521,14 +650,19 @@
    * @param {number} orig_size  original image size (512 or 1024 or the frame width, e.g. 1204)
    * @param {object} model  parsed comet_model.json (or null)
    * @param {number} [gap_min]  actual frame gap in minutes from the file timestamps (overrides the camera's nominal gap)
+   * @param {Array<number>} [gaps_min]  optional [gap12, gap23] of the 3 frames for the v14 cadence guard
    * @returns {object} same shape as the Python /api/analyze JSON response
    */
-  function analyzeFrames(frames, camera, orig_size, model, gap_min) {
+  function analyzeFrames(frames, camera, orig_size, model, gap_min, gaps_min) {
     if (!frames || frames.length !== 3) throw new Error('사진을 정확히 3장 올려주세요.');
     camera = normalizeCamera(camera);
     orig_size = parseInt(orig_size || 1024, 10) || 1024;
 
     var cfg = camCfg(camera, model, gap_min);
+    var cadence = evaluateCadence(gap_min, camera,
+      (gaps_min && gaps_min.length === 2) ? gaps_min[0] : null,
+      (gaps_min && gaps_min.length === 2) ? gaps_min[1] : null);
+    var cadence_penalty = cadence.penalty;
     var mm = ((model || {}).patch_stats || {}).morph_model || {};
     var learned = model ? parseInt(model.learned_count || 0, 10) : 0;
 
@@ -785,6 +919,7 @@
       var score = (20.0 * fit + 8.0 * b_ratio + 8.0 * strength + 12.0 * quality +
                    18.0 * mix_sim + 14.0 * morph_p + 20.0 * speed_plaus);
       if (is_star_drift) score *= 0.30;
+      if (cadence_penalty !== 1.0) score *= cadence_penalty; // v14: non-uniform time jump discount
       score = Math.max(0.0, Math.min(100.0, score));
 
       var entry = {
@@ -898,6 +1033,13 @@
       model_info: modelInfo(model),
       peak_thresholds: thresholds,
       frame_gap_assumed_min: cfg.gap_min,
+      is_uniform_cadence: cadence.is_uniform,
+      cadence_warning: cadence.warning,
+      cadence_penalty: cadence.penalty,
+      cadence_gap12_min: cadence.gap12,
+      cadence_gap23_min: cadence.gap23,
+      cadence_gap_ratio: cadence.ratio,
+      nominal_gap_min: cadence.nominal,
       camera_config: {
         min_step: pyRound(MIN_STEP, 2),
         max_step: pyRound(MAX_STEP, 2),
@@ -1011,6 +1153,15 @@
     HARD_LO_FACTOR: HARD_LO_FACTOR,
     HARD_HI_FACTOR: HARD_HI_FACTOR,
     CAM_FALLBACK: CAM_FALLBACK,
+    NOMINAL_GAP_MIN: NOMINAL_GAP_MIN,
+    CADENCE_PENALTY: CADENCE_PENALTY,
+    CADENCE_WARNING: CADENCE_WARNING,
+    WAITING_MESSAGE: WAITING_MESSAGE,
+    parseFrameTime: parseFrameTime,
+    nominalGapMin: nominalGapMin,
+    pickConsecutive3: pickConsecutive3,
+    frameGapsMin: frameGapsMin,
+    evaluateCadence: evaluateCadence,
     modelInfo: modelInfo,
     normalizeCamera: normalizeCamera,
     CAM_ALIASES: CAM_ALIASES,

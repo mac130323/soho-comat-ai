@@ -753,7 +753,7 @@
   <main class="app">
     <header class="header">
       <div class="title-wrap">
-        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v13</span></h1>
+        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v14</span></h1>
         <div class="sub-txt">6개 카메라 연속 3장 분석 (LASCO C2·C3 · CCOR-1·2 · STEREO-A COR2·HI1) · 1024 좌표 추출 · 기등록 혜성 대조</div>
         <div class="learned-pill" id="learnedBadge">🧠 실제 혜성 학습 정보 불러오는 중...</div>
         <div class="learned-detail" id="learnedDetail"></div>
@@ -1081,7 +1081,7 @@
   <script src="engine.js"></script>
   <script>
     // 화면 버전 — 업데이트할 때마다 이 상수와 sw.js CACHE_NAME을 1씩 함께 올립니다.
-    const APP_VERSION = 'v13';
+    const APP_VERSION = 'v14';
     (function syncAppVersionBadge() {
       const badge = document.getElementById('appVersionBadge');
       if (badge) badge.textContent = APP_VERSION;
@@ -1127,6 +1127,8 @@
         origW: 1024,
         origH: 1024,
         gapMin: null,
+        gap12Min: null,
+        gap23Min: null,
         loadedImgs: [null, null, null],
         grayFrames: [null, null, null],
         compressedB64: [null, null, null],
@@ -1414,16 +1416,20 @@
       const cutoff = data.candidate_cutoff || 70;
       updateLearnedBadge(data.learned_count, data.model_info);
       const metaBase = `최근 기등록 ${data.reports_checked || 0}건 대조(${view.cam || '-'} 대상 ${(data.known_reports_for_camera !== undefined ? data.known_reports_for_camera : '-')}건) · 표시 기준 ${cutoff}점`;
+      // v14: non-uniform time jump notice (score-discounted run from the engine cadence guard)
+      const cadenceWarn = (data.is_uniform_cadence === false)
+        ? (data.cadence_warning || '⚠️ 비정상 시간 점프(프레임 간격 불균일) — 확실 후보 승격 점수 감점')
+        : '';
 
       if (view.kind === 'manual') {
-        view.statusEl.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김`;
-        view.metaEl.textContent = metaBase;
+        view.statusEl.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김` + (cadenceWarn ? ` · ${cadenceWarn}` : '');
+        view.metaEl.textContent = metaBase + (cadenceWarn ? ` · ${cadenceWarn}` : '');
       } else {
         if (view.summaryEl) {
-          view.summaryEl.textContent = `확실 후보 ${cands.length}개 (${cutoff}점+) · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김 · 비정상 속도 ${rejSpeed}개 제외`;
+          view.summaryEl.textContent = `확실 후보 ${cands.length}개 (${cutoff}점+) · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김 · 비정상 속도 ${rejSpeed}개 제외` + (cadenceWarn ? ` · ${cadenceWarn}` : '');
           view.summaryEl.classList.remove('muted');
         }
-        if (view.metaEl) view.metaEl.textContent = `${metaBase} · 분석 시각 ${fmtClock(new Date())}`;
+        if (view.metaEl) view.metaEl.textContent = `${metaBase} · 분석 시각 ${fmtClock(new Date())}` + (cadenceWarn ? ` · ${cadenceWarn}` : '');
       }
 
       renderCandidates(view, view.cam, view.origSize, cands, stars, weak, weakCount, rejSpeed, cutoff);
@@ -1595,6 +1601,79 @@
       throw new Error('NASA 폴더 목록을 불러오지 못했습니다');
     }
 
+    // ------------------------------------------------------------------
+    // v14: normal consecutive-3 cadence (anti time-jump)
+    // A consecutive frame pair must fall within [0.5, 2.0] * the camera's nominal gap
+    // (C2/C3 12 min -> 6..24, CCOR1/CCOR2/COR2A 15 -> 7.5..30, HI1A 40 -> 20..80).
+    // When satellite data gaps make the newest frames jump, keep the previous normal triple
+    // and say so; when the whole list has no normal triple, wait without analyzing.
+    // ------------------------------------------------------------------
+    const NOMINAL_GAP_MIN = { C2: 12, C3: 12, CCOR1: 15, CCOR2: 15, COR2A: 15, HI1A: 40 };
+    const CADENCE_GAP_LO = 0.5;
+    const CADENCE_GAP_HI = 2.0;
+    const WAITING_MESSAGE = '⏳ 정상 연속 3장(12분/15분/40분 간격) 대기 중';
+
+    function nominalGapFor(cam) {
+      return NOMINAL_GAP_MIN[cam] || 12;
+    }
+    // Frame file name -> UTC epoch milliseconds (SOHO/SWPC HHMM, SECCHI HHMMSS), or null.
+    function parseFrameTimeMs(name) {
+      const m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})?/.exec(name || '');
+      if (!m) return null;
+      return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], m[6] ? +m[6] : 0);
+    }
+    function fmtHHMMUTCms(ms) {
+      const d = new Date(ms);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+    }
+    function pickConsecutive3(names, cam) {
+      const nominal = nominalGapFor(cam);
+      const lo = nominal * CADENCE_GAP_LO;
+      const hi = nominal * CADENCE_GAP_HI;
+      const list = [];
+      (names || []).forEach((n) => {
+        const t = parseFrameTimeMs(n);
+        if (t !== null) list.push({ name: String(n), t: t });
+      });
+      list.sort((a, b) => a.t - b.t);
+      const uniq = [];
+      list.forEach((x) => { if (!uniq.length || x.t !== uniq[uniq.length - 1].t) uniq.push(x); });
+      const res = {
+        ok: false, status: 'waiting', camera: cam, files: [], indices: null,
+        nominal_gap_min: nominal, allowed_gap_min: [lo, hi], gaps_min: null,
+        latest: uniq.length ? uniq[uniq.length - 1].name : null,
+        latest_time: uniq.length ? fmtHHMMUTCms(uniq[uniq.length - 1].t) : null,
+        skipped_count: 0, message: WAITING_MESSAGE
+      };
+      for (let i = uniq.length - 3; i >= 0; i--) {
+        const g1 = (uniq[i + 1].t - uniq[i].t) / 60000;
+        const g2 = (uniq[i + 2].t - uniq[i + 1].t) / 60000;
+        if (g1 >= lo && g1 <= hi && g2 >= lo && g2 <= hi) {
+          res.ok = true;
+          res.files = [uniq[i].name, uniq[i + 1].name, uniq[i + 2].name];
+          res.indices = [i, i + 1, i + 2];
+          res.gaps_min = [Math.round(g1 * 100) / 100, Math.round(g2 * 100) / 100];
+          res.skipped_count = uniq.length - (i + 3);
+          if (i + 2 === uniq.length - 1) {
+            res.status = 'ok';
+            res.message = '';
+          } else {
+            res.status = 'gap_jump';
+            res.message = `⏳ 위성 수신 갭 감지 (최신 ${res.latest_time} · 연속 3장 대기 중, 직전 연속 3장 유지)`;
+          }
+          return res;
+        }
+      }
+      return res;
+    }
+    function computeFrameGapsMin(names) {
+      if (!names || names.length !== 3) return [null, null];
+      const ts = names.map(parseFrameTimeMs);
+      if (ts.some((t) => t === null)) return [null, null];
+      return [Math.round((ts[1] - ts[0]) / 600) / 100, Math.round((ts[2] - ts[1]) / 600) / 100];
+    }
+
     async function fetchLatestNasaNames(cam) {
       const camLower = cam.toLowerCase();
       const now = new Date();
@@ -1602,13 +1681,13 @@
       const yest = new Date(today.getTime() - 86400000);
       let names = [];
       try { names = await fetchNasaDayList(camLower, utcYmd(today)); } catch (e) { names = []; }
-      if (names.length < 3) {
-        const prev = await fetchNasaDayList(camLower, utcYmd(yest));
-        names = prev.concat(names);
+      if (pickConsecutive3(names, cam).status === 'waiting') {
+        let prev = [];
+        try { prev = await fetchNasaDayList(camLower, utcYmd(yest)); } catch (e) { prev = []; }
+        names = Array.from(new Set(prev.concat(names))).sort();
       }
-      names = Array.from(new Set(names)).sort();
-      if (names.length < 3) throw new Error('최신 사진이 아직 3장이 되지 않았습니다');
-      return names.slice(-3);
+      if (!names.length) throw new Error('최신 사진 목록을 불러오지 못했습니다');
+      return names;
     }
 
     // ---- v13 live sources: NOAA SWPC CCOR-1/CCOR-2 (direct CORS) + NRL SECCHI STEREO-A (via jina listing / weserv image CDN) ----
@@ -1635,28 +1714,31 @@
       const arr = await res.json();
       const names = (arr || []).map((x) => String((x && x.url) || '').split('/').pop())
         .filter((n) => /^\d{8}_\d{4}_ccor[12]_1024by960\.jpg$/.test(n));
-      if (names.length < 3) throw new Error('최신 사진이 아직 3장이 되지 않았습니다');
-      return names.slice(-3);
+      return Array.from(new Set(names)).sort();
     }
 
     async function fetchSecchiLatestNames(cam) {
       const dir = SECCHI_DIR[cam][0], code = SECCHI_DIR[cam][1];
       const year = new Date().getUTCFullYear();
-      let day = null;
+      let days = null;
       const cache = __secchiDay[cam];
-      if (cache && Date.now() - cache.at < 300000) day = cache.day;
-      if (!day) {
+      if (cache && Date.now() - cache.at < 300000) days = cache.days;
+      if (!days) {
         const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/`);
-        const days = Array.from(new Set(yearText.match(/\d{8}(?=\/)/g) || [])).sort();
+        days = Array.from(new Set(yearText.match(/\d{8}(?=\/)/g) || [])).sort();
         if (!days.length) throw new Error('SECCHI 연도 폴더에 날짜가 없습니다');
-        day = days[days.length - 1];
-        __secchiDay[cam] = { day: day, at: Date.now() };
+        __secchiDay[cam] = { days: days, at: Date.now() };
       }
-      const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/${day}/1024/`);
       const rx = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png', 'g');
-      const names = Array.from(new Set(listText.match(rx) || [])).sort();
-      if (names.length < 3) throw new Error('최신 사진이 아직 3장이 되지 않았습니다');
-      return names.slice(-3);
+      let pool = [];
+      for (const day of days.slice(-3).reverse()) {
+        const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/${day}/1024/`);
+        const dayNames = Array.from(new Set(listText.match(rx) || [])).sort();
+        pool = dayNames.concat(pool); // earlier day first
+        if (pickConsecutive3(pool, cam).status !== 'waiting') break;
+      }
+      if (!pool.length) throw new Error('SECCHI 목록에 사진이 없습니다');
+      return pool;
     }
 
     function latestNamesFor(cam) {
@@ -1779,7 +1861,9 @@
       }
       const model = await loadModel();
       view.cam = cam;
-      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model, view.gapMin);
+      const gaps = (view.gap12Min !== null && view.gap12Min !== undefined && view.gap23Min !== null && view.gap23Min !== undefined)
+        ? [view.gap12Min, view.gap23Min] : undefined;
+      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model, view.gapMin, gaps);
       return applyResultToView(view, data);
     }
 
@@ -1793,10 +1877,19 @@
       st.status = '최신 사진 확인 중…';
       renderAutoUI(cam);
       try {
-        const names = await latestNamesFor(cam);
+        const allNames = await latestNamesFor(cam);
+        // v14: only a NORMAL consecutive triple (each pair within 0.5..2.0 x nominal gap) is analyzed.
+        const picked = pickConsecutive3(allNames, cam);
+        st.gapNotice = picked.status === 'gap_jump' ? picked.message : '';
+        if (!picked.ok) {
+          st.status = picked.message || WAITING_MESSAGE;
+          renderAutoUI(cam);
+          return;
+        }
+        const names = picked.files;
         const key = names.join('|');
         if (key === st.lastKey) {
-          st.status = '변화 없음 · 최신 3장 그대로 (재분석 생략)';
+          st.status = '변화 없음 · 최신 3장 그대로 (재분석 생략)' + (st.gapNotice ? ` · ${st.gapNotice}` : '');
           renderAutoUI(cam);
           return;
         }
@@ -1809,7 +1902,12 @@
           imgs.push(img);
         }
         st.gapMin = computeGapMin(names);
+        const fg = computeFrameGapsMin(names);
+        st.gap12Min = fg[0];
+        st.gap23Min = fg[1];
         view.gapMin = st.gapMin;
+        view.gap12Min = st.gap12Min;
+        view.gap23Min = st.gap23Min;
         // Store into this camera's own auto view — never into the shared manual slots/view.
         for (let i = 0; i < 3; i++) applyImageToView(view, imgs[i], i, names[i]);
         st.lastFiles = names.slice();
@@ -1821,11 +1919,12 @@
         const bgCount = (data.bg_stars || []).length;
         st.lastKey = key;
         st.lastCheck = new Date();
+        const gapTail = st.gapNotice ? ` · ${st.gapNotice}` : '';
         if (confirmed.length > 0) {
           announceDiscovery(cam, data, confirmed);
-          st.status = `분석 완료 · 🔔 혜성 의심 후보 발견! 확실 후보 ${confirmed.length}개 · 배경별 ${bgCount}개`;
+          st.status = `분석 완료 · 🔔 혜성 의심 후보 발견! 확실 후보 ${confirmed.length}개 · 배경별 ${bgCount}개${gapTail}`;
         } else {
-          st.status = `분석 완료 · 확실 후보 0개 · 배경별 ${bgCount}개`;
+          st.status = `분석 완료 · 확실 후보 0개 · 배경별 ${bgCount}개${gapTail}`;
         }
         renderAutoUI(cam);
       } catch (err) {
