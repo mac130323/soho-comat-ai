@@ -795,6 +795,8 @@
       padding: 7px 8px;
       overflow-wrap: anywhere;
       word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
     }
     .history-actions { display: flex; justify-content: flex-end; }
     .history-copy-btn, .history-clear-btn {
@@ -2727,7 +2729,7 @@
 
     function historyCopyFeedback(btn, ok) {
       if (!btn) return;
-      btn.textContent = ok ? '복사됨' : '복사 실패';
+      btn.textContent = ok ? '복사됨' : '길게 눌러 복사';
       if (btn.classList) btn.classList.add('copied');
       if (typeof setTimeout === 'function') {
         setTimeout(() => {
@@ -2739,7 +2741,22 @@
       }
     }
 
-    function historyCopyFallback(text) {
+    function historyCopyFallback(text, btn) {
+      // 1) 이 카드의 궤적 텍스트를 직접 선택해 복사 (모바일 WebView에서 유용)
+      try {
+        if (btn && typeof btn.closest === 'function') {
+          const item = btn.closest('.history-item');
+          const tl = item && typeof item.querySelector === 'function' ? item.querySelector('.history-timeline') : null;
+          if (tl && typeof window !== 'undefined' && window.getSelection && typeof document.createRange === 'function') {
+            const range = document.createRange();
+            range.selectNodeContents(tl);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            if (document.execCommand('copy')) return true;
+          }
+        }
+      } catch (e) { /* 아래 textarea 폴백 사용 */ }
       try {
         if (typeof document === 'undefined' || !document
           || typeof document.createElement !== 'function'
@@ -2765,12 +2782,12 @@
           && typeof navigator.clipboard.writeText === 'function') {
           const p = navigator.clipboard.writeText(text);
           if (p && typeof p.then === 'function') {
-            p.then(() => done(true)).catch(() => done(historyCopyFallback(text)));
+            p.then(() => done(true)).catch(() => done(historyCopyFallback(text, btn)));
             return;
           }
         }
       } catch (e) { /* 아래 폴백 사용 */ }
-      done(historyCopyFallback(text));
+      done(historyCopyFallback(text, btn));
     }
 
     function clearDiscoveryHistory() {
