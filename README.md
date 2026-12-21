@@ -24,6 +24,7 @@ SOHO LASCO **C2 / C3** 코로나그래프 연속 사진 3장을 고르면, **서
 ## 자동모드와 CORS
 
 - NASA `soho.nascom.nasa.gov`는 `Access-Control-Allow-Origin` 헤더가 없어서 브라우저에서 직접 `fetch`할 수 없습니다. 그래서 GitHub Pages(정적) 버전은 **폴더 목록**을 `r.jina.ai` 렌더링 텍스트로, **1024 JPEG 바이너리**를 `images.weserv.nl`/`wsrv.nl` 이미지 CDN(CORS `*`)을 통해 받고, 안 되면 `api.allorigins.win`·`api.codetabs.com` 를 마지막으로 시도합니다.
+- `r.jina.ai`는 같은 원본 URL의 결과를 캐시해 폴더 목록이 `..._0030`에 멈춘 채 갱신되지 않았습니다(v11 버그). 그래서 v12부터는 NASA Apache 인덱스가 무시하는 쿼리스트링에 매 요청 다른 `_t` 캐시 버스터를 붙이고(`bustUrlCache()`/`jinaLiveUrl()`, 실시간 Sungrazer 보고 목록에도 적용) `X-No-Cache: true` 헤더를 함께 보냅니다. NASA 원본은 `?_t=...`가 붙어도 같은 목록을 주고, `r.jina.ai`는 이 헤더의 OPTIONS preflight를 허용함을 curl로 확인했습니다.
 - 이 경로는 외부 무료 릴레이에 의존하므로, 릴레이가 막히거나 느려지면 자동모드 상태줄에 `확인 실패: ...`가 표시됩니다(수동 업로드·분석은 정상 동작). `images.weserv.nl`은 JPEG를 재인코딩(약 78KB)하므로 원본과 픽셀 차이가 조금 있지만, 실제 C2 프레임 3장 비교에서 후보 좌표·점수는 사실상 동일했습니다.
 - Pickle 미니앱 버전은 백엔드가 NASA에서 직접 받아오므로(`GET api/latest?cam=c2|c3`, `GET api/latest_image?cam=..&name=..`) CORS 없이 100% 서버 경유로 동작합니다.
 
@@ -42,8 +43,8 @@ tools/make_icons.py 아이콘 생성 스크립트
 
 ## 버전 규칙
 
-- 화면 상단 헤더에 현재 버전 배지(`v11`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v11';` 상수를 그대로 따릅니다.
-- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v11` → `v12`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v11` → `soho-comet-ai-shell-v12`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
+- 화면 상단 헤더에 현재 버전 배지(`v12`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v12';` 상수를 그대로 따릅니다.
+- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v12` → `v13`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v12` → `soho-comet-ai-shell-v13`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
 - Pickle 미니앱 페이지(`SOHO 혜성 AI 탐색기`)도 같은 `APP_VERSION` 배지를 쓰며, 두 페이지와 `sw.js`의 버전 일치는 `tests/version_sync_harness.py`가 자동 검사합니다.
 
 ## 로컬에서 실행
@@ -71,11 +72,12 @@ python3 tests/discovery_chime_harness.py ../../mini-apps/soho-comet-ai/index.htm
 python3 tests/weak_toggle_harness.py  # 🔽 약한 후보 펼치기·접기 토글 테스트 (PWA)
 python3 tests/weak_toggle_harness.py ../../mini-apps/soho-comet-ai/index.html  # 같은 테스트를 Pickle 미니앱 페이지에
 python3 tests/version_sync_harness.py  # 🏷️ 화면 버전 배지·APP_VERSION·sw.js CACHE_NAME 일치 검사 (PWA+미니앱)
+python3 tests/cache_bust_harness.py  # 🧹 r.jina.ai 실시간 목록 캐시 우회(?_t= + X-No-Cache) 회귀 검사
 ```
 
 검증 결과: 6개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성) 모두 필드 단위 완전 일치
 (후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값 포함), `knownMatch`·`speedPlausibility`·`parseReportsHtml` 단위 테스트 통과.
-Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 30/30·미니앱 28/28, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33, 버전 동기화 하네스 12/12 통과.
+Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 30/30·미니앱 28/28, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10 통과.
 
 ## 개인정보
 
