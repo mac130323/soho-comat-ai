@@ -1630,7 +1630,7 @@
     }
 
     async function fetchLatestSwpcNames(cam) {
-      const res = await fetchWithTimeout(SWPC_PRODUCTS + cam.toLowerCase() + '/jpegs.json', 12000);
+      const res = await fetchWithTimeout(SWPC_PRODUCTS + cam.toLowerCase() + '/jpegs.json', 25000);
       if (!res.ok) throw new Error('SWPC 응답 오류 ' + res.status);
       const arr = await res.json();
       const names = (arr || []).map((x) => String((x && x.url) || '').split('/').pop())
@@ -1829,7 +1829,9 @@
         }
         renderAutoUI(cam);
       } catch (err) {
-        st.status = '확인 실패: ' + (err && err.message ? err.message : String(err));
+        const raw = (err && err.message ? err.message : String(err));
+        const msg = (err && err.name === 'AbortError') || /aborted/i.test(raw) ? '응답 시간 초과 (네트워크 지연, 다음 확인에서 다시 시도)' : raw;
+        st.status = '확인 실패: ' + msg;
         renderAutoUI(cam);
       } finally {
         st.busy = false;
@@ -1838,7 +1840,10 @@
     }
 
     function enqueueAuto(cam) {
-      opChain = opChain.then(() => autoCheck(cam)).catch(() => {});
+      const st = AUTO_STATE[cam];
+      if (st.busy || st.queued) return opChain; // this camera already has a check running or waiting in the chain
+      st.queued = true;
+      opChain = opChain.then(() => { st.queued = false; return autoCheck(cam); }).catch(() => { st.queued = false; });
       return opChain;
     }
 
