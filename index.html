@@ -750,7 +750,7 @@
     .auto-folder-link { text-align: right; }
     .auto-folder-link a { font-size: 11px; color: #7dd3fc; text-decoration: none; font-weight: 700; }
     .auto-toggles { gap: 14px; }
-    /* v17: 최근 12시간 발견 기록 (70점+) */
+    /* v19: 최근 24시간 발견 기록 (70점+) */
     .discovery-history-panel { border-color: rgba(250, 204, 21, 0.32); }
     .discovery-history-panel .sec-title { color: #fde68a; }
     .history-sub { font-size: 11px; color: var(--muted); line-height: 1.45; }
@@ -838,6 +838,12 @@
     .backlog-btn:active { transform: scale(0.985); opacity: 0.88; }
     .backlog-btn.running { border-color: rgba(239, 68, 68, 0.5); background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
     .backlog-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .backlog-btn-row { display: flex; flex-direction: column; gap: 6px; }
+    .backlog-btn.full { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.12); color: #bae6fd; }
+    @media (min-width: 560px) {
+      .backlog-btn-row { flex-direction: row; }
+      .backlog-btn-row .backlog-btn { flex: 1; }
+    }
     .backlog-status { font-size: 11.5px; font-weight: 700; color: #cbd5e1; line-height: 1.45; overflow-wrap: anywhere; }
     .backlog-progress { height: 8px; border-radius: 999px; background: #080c15; border: 1px solid var(--border); overflow: hidden; }
     .backlog-progress[hidden] { display: none; }
@@ -865,23 +871,26 @@
   <main class="app">
     <header class="header">
       <div class="title-wrap">
-        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v18</span></h1>
+        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v19</span></h1>
         <div class="sub-txt">6개 카메라 연속 3장 분석 (LASCO C2·C3 · CCOR-1·2 · STEREO-A COR2·HI1) · 1024 좌표 추출 · 기등록 혜성 대조</div>
         <div class="learned-pill" id="learnedBadge">🧠 실제 혜성 학습 정보 불러오는 중...</div>
         <div class="learned-detail" id="learnedDetail"></div>
       </div>
     </header>
 
-    <!-- v17: 최근 12시간 발견 기록 (70점+) -->
+    <!-- v19: 최근 24시간 발견 기록 (70점+) -->
     <section class="panel discovery-history-panel" id="discoveryHistoryPanel">
       <div class="row-between">
-        <span class="sec-title">📜 최근 12시간 발견 기록 (70점+)</span>
+        <span class="sec-title">📜 최근 24시간 발견 기록 (70점+)</span>
         <button class="history-clear-btn" id="discoveryHistoryClearBtn" type="button">기록 비우기</button>
       </div>
-      <div class="history-sub">70점 이상 확실 후보가 발견되면 여기에 자동 저장돼요 · 발견 시각부터 12시간 뒤 자동 만료 · 새로고침해도 유지</div>
+      <div class="history-sub">70점 이상 확실 후보가 발견되면 여기에 자동 저장돼요 · 발견 시각부터 24시간 뒤 자동 만료 · 새로고침해도 유지</div>
       <div class="backlog-box">
-        <button class="backlog-btn" id="backlogScanBtn" type="button">⏪ 밀린 후보 검사 시작</button>
-        <div class="backlog-status" id="backlogStatus">누르면 마지막 확인 이후의 모든 카메라 사진을 순서대로 검사해요</div>
+        <div class="backlog-btn-row">
+          <button class="backlog-btn" id="backlogScanBtn" type="button">⏪ 밀린 후보 검사 (최대 24시간)</button>
+          <button class="backlog-btn full" id="backlogFullScanBtn" type="button">🕓 24시간 전체 다시 검사</button>
+        </div>
+        <div class="backlog-status" id="backlogStatus">누르면 마지막 확인 이후(최대 24시간)의 모든 카메라 사진을 순서대로 검사해요 · 최근 24시간 전체를 다시 훑으려면 🕓 버튼</div>
         <div class="backlog-progress" id="backlogProgress" hidden><div class="backlog-bar-fill" id="backlogBarFill"></div></div>
         <div class="backlog-cams" id="backlogCams">
           <div class="backlog-cam-row" id="backlogCamC2">C2 · 대기</div>
@@ -893,7 +902,7 @@
         </div>
       </div>
       <div class="history-list" id="discoveryHistoryList">
-        <div class="empty-msg">아직 최근 12시간 내 70점 이상 발견 기록이 없어요</div>
+        <div class="empty-msg">아직 최근 24시간 내 70점 이상 발견 기록이 없어요</div>
       </div>
     </section>
 
@@ -1224,7 +1233,7 @@
   <script src="engine.js"></script>
   <script>
     // 화면 버전 — 업데이트할 때마다 이 상수와 sw.js CACHE_NAME을 1씩 함께 올립니다.
-    const APP_VERSION = 'v18';
+    const APP_VERSION = 'v19';
     (function syncAppVersionBadge() {
       const badge = document.getElementById('appVersionBadge');
       if (badge) badge.textContent = APP_VERSION;
@@ -2483,13 +2492,13 @@
     }
 
     // ------------------------------------------------------------------
-    // 📜 v17: 최근 12시간 발견 기록 (70점+)
-    // - localStorage key: soho_comet_history_12h_v1
-    // - detectedAt 기준 12시간 보관, 로드/렌더/저장 시 만료 항목 자동 제거
+    // 📜 v17→v19: 최근 24시간 발견 기록 (70점+)
+    // - localStorage key: soho_comet_history_12h_v1 (v17 키 이름은 기존 기록 호환을 위해 유지)
+    // - v19: detectedAt 기준 24시간 보관, 로드/렌더/저장 시 만료 항목 자동 제거
     // - 같은 카메라 + 같은 3프레임(파일명 또는 시각 3개) + 평균 좌표 거리 <= 8px 중복 방지
     // ------------------------------------------------------------------
     const DISCOVERY_HISTORY_KEY = 'soho_comet_history_12h_v1';
-    const DISCOVERY_HISTORY_TTL_MS = 12 * 60 * 60 * 1000;
+    const DISCOVERY_HISTORY_TTL_MS = 24 * 60 * 60 * 1000; // v19: 24시간 보관
     const DISCOVERY_HISTORY_DUP_PX = 8;
     const DISCOVERY_HISTORY_CAM_LABEL = {
       C2: 'C2', C3: 'C3', CCOR1: 'CCOR-1', CCOR2: 'CCOR-2', COR2A: 'COR2-A', HI1A: 'HI1-A'
@@ -2689,7 +2698,7 @@
         if (clearBtn.classList) clearBtn.classList.toggle('disabled', list.length === 0);
       }
       if (!list.length) {
-        listEl.innerHTML = '<div class="empty-msg">아직 최근 12시간 내 70점 이상 발견 기록이 없어요</div>';
+        listEl.innerHTML = '<div class="empty-msg">아직 최근 24시간 내 70점 이상 발견 기록이 없어요</div>';
         return;
       }
       listEl.innerHTML = list.map((rec) => {
@@ -2821,7 +2830,7 @@
         });
       }
       renderDiscoveryHistory();
-      // 열어 둔 채 12시간이 지나면 만료된 기록을 자동으로 정리
+      // 열어 둔 채 24시간이 지나면 만료된 기록을 자동으로 정리
       if (typeof setInterval === 'function') {
         setInterval(() => { renderDiscoveryHistory(); }, 60000);
       }
@@ -2829,16 +2838,29 @@
     initDiscoveryHistory();
 
     // ------------------------------------------------------------------
-    // ⏪ v17: 밀린 후보 검사 (마지막 확인 이후 ~ 현재 최신, 6개 카메라)
+    // ⏪ v19: 밀린 후보 검사 (마지막 확인 이후 ~ 최신, 최대 24시간, 6개 카메라)
     // - soho_comet_last_seen_v1: { CAM: { lastFrameTimeMs, lastFile, lastCheckedAt } }
     // - last_seen 이후 첫 프레임의 앞 2장을 겹쳐 연속 3장 슬라이딩 윈도우 생성
-    // - 저장된 last_seen이 없는 최초 방문은 최신 10프레임 구간으로 안전 폴백
+    // - 최초 방문 / last_seen이 24시간보다 오래된 경우 / 🕓 24시간 전체 다시 검사:
+    //   최신 프레임(없으면 현재 시각) 기준 직전 24시간의 모든 정상 연속 3장 윈도우를 스캔
     // - 정상 간격(0.5~2.0 × nominal)만 분석해 시간 점프 구간은 건너뜀
     // ------------------------------------------------------------------
     const BACKLOG_LAST_SEEN_KEY = 'soho_comet_last_seen_v1';
-    const BACKLOG_FALLBACK_FRAMES = 10;
+    const BACKLOG_WINDOW_MS = 24 * 60 * 60 * 1000;
     let backlogRunning = false;
     let backlogCancelRequested = false;
+    let backlogForceFull = false;
+
+    // 진행 표시·중지 버튼이 다시 그려질 틈을 준다 (긴 24시간 스캔에서 UI 프리징 방지)
+    function yieldFrame() {
+      if (typeof requestAnimationFrame === 'function') {
+        return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      }
+      if (typeof setTimeout === 'function') {
+        return new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return Promise.resolve();
+    }
 
     function backlogReadLastSeen() {
       try {
@@ -2901,7 +2923,20 @@
       return map[cam];
     }
 
-    function buildBacklogWindows(cam, names, lastSeen) {
+    // v19: 밀린 후보 검사에서 조회할 시작 시각. 24시간이 지난 last_seen·전체 재검사는 null(최근 24시간 전체)
+    function effectiveBacklogSinceMs(lastSeen, forceFull) {
+      if (forceFull) return null;
+      const ms = getLastSeenMs(lastSeen);
+      if (ms === null) return null;
+      if (Date.now() - ms > BACKLOG_WINDOW_MS) return null;
+      return ms;
+    }
+
+    function buildBacklogWindows(cam, names, lastSeen, opts) {
+      const o = opts || {};
+      const nowMs = (o.nowMs !== undefined && o.nowMs !== null && Number.isFinite(Number(o.nowMs)))
+        ? Number(o.nowMs) : Date.now();
+      const forceFull = Boolean(o.full);
       const nominal = nominalGapFor(cam);
       const lo = nominal * CADENCE_GAP_LO;
       const hi = nominal * CADENCE_GAP_HI;
@@ -2913,26 +2948,37 @@
         }
       });
       list.sort((a, b) => a.t - b.t);
-      const uniq = [];
-      list.forEach((x) => { if (!uniq.length || x.t !== uniq[uniq.length - 1].t) uniq.push(x); });
+      const all = [];
+      list.forEach((x) => { if (!all.length || x.t !== all[all.length - 1].t) all.push(x); });
+      const latestAll = all.length ? all[all.length - 1] : null;
+      // v19: 24시간 창 = 최신 프레임 시각(없으면 현재 시각)을 끝점으로 한 직전 24시간.
+      // HI1A처럼 업로드가 늦은 카메라도 최신 가용 프레임 기준 24시간 구간을 검사한다.
+      const anchorMs = latestAll ? latestAll.t : nowMs;
+      const cutoffMs = anchorMs - BACKLOG_WINDOW_MS;
+      const uniq = all.filter((x) => x.t >= cutoffMs);
+      const latest = uniq.length ? uniq[uniq.length - 1] : null;
       const res = {
         frames: uniq, windows: [], skipped_gap: 0, firstNewIndex: -1,
-        latest: uniq.length ? uniq[uniq.length - 1] : null
+        latest: latest, totalFrames: all.length, cutFrames: all.length - uniq.length,
+        anchorMs: anchorMs, cutoffMs: cutoffMs, mode: '24h'
       };
       if (uniq.length < 3) return res;
       const lastMs = getLastSeenMs(lastSeen);
+      const lastExpired = (lastMs !== null) && ((nowMs - lastMs) > BACKLOG_WINDOW_MS);
       let start = 0;
       let hasLast = false;
-      if (lastMs !== null) {
+      if (lastMs !== null && !forceFull && !lastExpired) {
         const p = uniq.findIndex((x) => x.t > lastMs);
-        if (p === -1) return res; // latest frame already seen
+        if (p === -1) { res.mode = 'since'; return res; } // latest frame already seen
         res.firstNewIndex = p;
         start = Math.max(0, p - 2); // overlap the previous 2 frames so 3-frame windows connect
         hasLast = true;
+        res.mode = 'since';
       } else {
-        // first visit / no saved marker: safe fallback = newest 10 frames
-        start = Math.max(0, uniq.length - BACKLOG_FALLBACK_FRAMES);
-        res.firstNewIndex = start;
+        // first visit / last_seen older than 24h / full 24h rescan: every normal triple in the 24h window
+        start = 0;
+        res.firstNewIndex = 0;
+        res.mode = '24h';
       }
       for (let i = start; i <= uniq.length - 3; i++) {
         if (hasLast && (i + 2) < res.firstNewIndex) continue;
@@ -2948,20 +2994,14 @@
       return res;
     }
 
-    // ---- PWA: full name lists for backlog scan (v17) ----
+    // ---- PWA: full 24h name lists for backlog scan (v19) ----
     async function fetchNasaBacklogNames(cam, sinceMs) {
       const camLower = cam.toLowerCase();
       const now = new Date();
       const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-      let start;
-      if (sinceMs !== null && sinceMs !== undefined && Number.isFinite(Number(sinceMs))) {
-        const sd = new Date(Number(sinceMs));
-        start = new Date(Date.UTC(sd.getUTCFullYear(), sd.getUTCMonth(), sd.getUTCDate()));
-        const oldest = new Date(today.getTime() - 13 * 86400000);
-        if (start < oldest) start = oldest;
-      } else {
-        start = new Date(today.getTime() - 86400000); // today + yesterday for the first-visit fallback
-      }
+      // v19: 24시간 창은 UTC 날짜 경계를 넘으므로 어제 + 오늘 UTC 폴더를 모두 조회한다
+      const startDay = new Date(now.getTime() - BACKLOG_WINDOW_MS);
+      const start = new Date(Date.UTC(startDay.getUTCFullYear(), startDay.getUTCMonth(), startDay.getUTCDate()));
       let names = [];
       for (let d = start; d <= today; d = new Date(d.getTime() + 86400000)) {
         try {
@@ -2976,33 +3016,35 @@
     async function fetchSecchiBacklogNames(cam, sinceMs) {
       const dir = SECCHI_DIR[cam][0], code = SECCHI_DIR[cam][1];
       const now = new Date();
-      const year = now.getUTCFullYear();
+      const years = [now.getUTCFullYear()];
+      const startDay = new Date(now.getTime() - BACKLOG_WINDOW_MS);
+      if (startDay.getUTCFullYear() !== years[0]) years.push(startDay.getUTCFullYear());
+      const yearsKey = years.join(',');
       let days = null;
       const cache = __secchiDay[cam];
-      if (cache && Date.now() - cache.at < 300000) days = cache.days;
+      if (cache && cache.yearsKey === yearsKey && Date.now() - cache.at < 300000) days = cache.days;
       if (!days) {
-        const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/`);
-        days = Array.from(new Set(yearText.match(/\d{8}(?=\/)/g) || [])).sort();
+        const all = [];
+        for (const yr of years) {
+          try {
+            const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${yr}/`);
+            all.push(...(yearText.match(/\d{8}(?=\/)/g) || []));
+          } catch (e) { /* try next year */ }
+        }
+        days = Array.from(new Set(all)).sort();
         if (!days.length) throw new Error('SECCHI 연도 폴더에 날짜가 없습니다');
-        __secchiDay[cam] = { days, at: Date.now() };
+        __secchiDay[cam] = { days: days, at: Date.now(), yearsKey: yearsKey };
       }
       const todayYmd = utcYmd(now);
       const daysUntilToday = days.filter((d) => d <= todayYmd);
-      let selected = [];
-      if (sinceMs !== null && sinceMs !== undefined && Number.isFinite(Number(sinceMs))) {
-        const startYmd = utcYmd(new Date(Number(sinceMs)));
-        const oldestYmd = utcYmd(new Date(now.getTime() - 13 * 86400000));
-        selected = daysUntilToday.filter((d) => d >= startYmd);
-        if (!selected.length) selected = daysUntilToday.filter((d) => d >= oldestYmd);
-        selected = Array.from(new Set(selected.concat(daysUntilToday.slice(-3)))).sort();
-      } else {
-        selected = daysUntilToday.slice(-3);
-      }
+      // v19: SECCHI는 업로드가 며칠 늦을 수 있어(최신 게시일 기준) 최근 3개 날짜 폴더가 24시간 창을 덮는다
+      const selected = daysUntilToday.slice(-3);
+      if (!selected.length) throw new Error('SECCHI 날짜 폴더가 없습니다');
       const rx = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png', 'g');
       let names = [];
       for (const day of selected) {
         try {
-          const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/${day}/1024/`);
+          const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${day.slice(0, 4)}/${day}/1024/`);
           names = names.concat(Array.from(new Set(listText.match(rx) || [])));
         } catch (e) { /* try next day */ }
       }
@@ -3010,8 +3052,8 @@
       return Array.from(new Set(names)).sort();
     }
 
-    async function backlogFetchNames(cam, lastSeen) {
-      const sinceMs = getLastSeenMs(lastSeen);
+    async function backlogFetchNames(cam, lastSeen, forceFull) {
+      const sinceMs = effectiveBacklogSinceMs(lastSeen, forceFull);
       if (cam === 'C2' || cam === 'C3') return fetchNasaBacklogNames(cam, sinceMs);
       if (cam === 'CCOR1' || cam === 'CCOR2') return fetchLatestSwpcNames(cam);
       return fetchSecchiBacklogNames(cam, sinceMs);
@@ -3054,32 +3096,39 @@
         fill.style.width = Math.max(0, Math.min(100, Number(percent) || 0)) + '%';
       }
       if (btn) {
-        btn.textContent = running ? (backlogCancelRequested ? '⏹️ 중지 중…' : '⏹️ 중지') : '⏪ 밀린 후보 검사 시작';
+        btn.textContent = running ? (backlogCancelRequested ? '⏹️ 중지 중…' : '⏹️ 중지') : '⏪ 밀린 후보 검사 (최대 24시간)';
         btn.disabled = Boolean(running && backlogCancelRequested);
         if (btn.classList) btn.classList.toggle('running', Boolean(running));
       }
+      const fullBtn = document.getElementById('backlogFullScanBtn');
+      if (fullBtn) fullBtn.disabled = Boolean(running);
     }
 
-    async function runBacklogScan() {
+    async function runBacklogScan(opts) {
       if (backlogRunning) return;
+      const forceFull = Boolean((opts && opts.full) || backlogForceFull);
+      backlogForceFull = false;
       backlogRunning = true;
       backlogCancelRequested = false;
-      setBacklogProgressUI(true, '밀린 사진 목록 확인 중…', 0);
+      const modeTag = forceFull ? '🕓 24시간 전체' : '밀린';
+      setBacklogProgressUI(true, `${modeTag} 사진 목록 확인 중… (최대 24시간)`, 0);
       let done = 0, total = 0, foundCount = 0, scanned = 0;
       let stopped = false, noBacklogCount = 0, errorCount = 0;
       try {
         const plan = [];
+        const nowMs = Date.now();
         for (let ci = 0; ci < AUTO_CAMERAS.length; ci++) {
           const cam = AUTO_CAMERAS[ci].key;
           if (backlogCancelRequested) { stopped = true; break; }
           const lbl = AUTO_LABEL[cam] || cam;
-          setBacklogCamRow(cam, '마지막 확인 이후 사진 목록 확인 중…', 'scanning');
-          setBacklogProgressUI(true, `밀린 사진 목록 확인 중… (${lbl})`, 0);
+          setBacklogCamRow(cam, forceFull ? '최근 24시간 사진 목록 확인 중…' : '마지막 확인 이후 사진 목록 확인 중…', 'scanning');
+          setBacklogProgressUI(true, `${modeTag} 사진 목록 확인 중… (${lbl})`, 0);
+          await yieldFrame();
           const lastSeen = getCameraLastSeen(cam);
           const entry = { cam, lastSeen, windows: [], skipped_gap: 0, latest: null, error: null };
           try {
-            const names = await backlogFetchNames(cam, lastSeen);
-            const w = buildBacklogWindows(cam, names, lastSeen);
+            const names = await backlogFetchNames(cam, lastSeen, forceFull);
+            const w = buildBacklogWindows(cam, names, lastSeen, { full: forceFull, nowMs: nowMs });
             entry.windows = w.windows;
             entry.skipped_gap = w.skipped_gap;
             entry.latest = w.latest;
@@ -3089,7 +3138,7 @@
               const gapNote = w.skipped_gap ? ` · 비정상 간격 ${w.skipped_gap}구간 제외` : '';
               setBacklogCamRow(cam, `최신 상태(밀린 구간 없음)${gapNote}`, 'skip');
             } else {
-              setBacklogCamRow(cam, `${entry.windows.length}개 구간 대기`, 'scanning');
+              setBacklogCamRow(cam, `${entry.windows.length}개 구간 대기 (최대 24시간)`, 'scanning');
             }
           } catch (e) {
             entry.error = (e && e.message) ? e.message : String(e);
@@ -3107,10 +3156,10 @@
             }
           });
           const errTail = errorCount ? ` · ${errorCount}개 카메라 확인 실패` : '';
-          setBacklogProgressUI(false, `✅ 밀린 후보 검사 완료 · 추가 분석 없음 · 최신 상태 ${noBacklogCount}개 카메라${errTail}`, 100);
+          setBacklogProgressUI(false, `✅ ${forceFull ? '24시간 전체 검사' : '밀린 후보 검사'} 완료 · 추가 분석 없음 · 최신 상태 ${noBacklogCount}개 카메라${errTail}`, 100);
           return;
         }
-        if (!stopped) setBacklogProgressUI(true, `밀린 후보 검사 시작 · 전체 ${total}개 구간`, 0);
+        if (!stopped) setBacklogProgressUI(true, `${forceFull ? '🕓 24시간 전체 검사' : '밀린 후보 검사'} 시작 · 전체 ${total}개 구간`, 0);
         outer:
         for (let pi = 0; pi < plan.length; pi++) {
           const e = plan[pi];
@@ -3133,6 +3182,7 @@
             setBacklogProgressUI(true,
               `${lbl} ${wi + 1}/${e.windows.length} 스캔 중 · 전체 ${done + 1}/${total}`, pct);
             setBacklogCamRow(e.cam, `${wi + 1}/${e.windows.length} 스캔 중`, 'scanning');
+            await yieldFrame();
             try {
               const data = await backlogAnalyzeTriple(e.cam, win.names);
               scanned++;
@@ -3155,6 +3205,7 @@
             setBacklogProgressUI(true,
               `${lbl} ${Math.min(wi + 2, e.windows.length)}/${e.windows.length} 스캔 중 · 전체 ${Math.min(done + 1, total)}/${total}`,
               pctAfter);
+            await yieldFrame();
           }
           if (!backlogCancelRequested) {
             if (camErrors === 0) {
@@ -3177,17 +3228,20 @@
         } else {
           const errTail = errorCount ? ` · ${errorCount}개 카메라 확인 실패` : '';
           setBacklogProgressUI(false,
-            `✅ 밀린 후보 검사 완료 · ${scanned}개 구간 분석${foundCount ? ` · ✨ ${foundCount}개 발견` : ''}${noBacklogCount ? ` · 최신 ${noBacklogCount}개` : ''}${errTail}`, 100);
+            `✅ ${forceFull ? '24시간 전체 검사' : '밀린 후보 검사'} 완료 · ${scanned}개 구간 분석${foundCount ? ` · ✨ ${foundCount}개 발견` : ''}${noBacklogCount ? ` · 최신 ${noBacklogCount}개` : ''}${errTail}`, 100);
         }
       } finally {
         backlogRunning = false;
         backlogCancelRequested = false;
+        backlogForceFull = false;
         const btn = document.getElementById('backlogScanBtn');
         if (btn) {
-          btn.textContent = '⏪ 밀린 후보 검사 시작';
+          btn.textContent = '⏪ 밀린 후보 검사 (최대 24시간)';
           btn.disabled = false;
           if (btn.classList) btn.classList.remove('running');
         }
+        const fullBtn = document.getElementById('backlogFullScanBtn');
+        if (fullBtn) fullBtn.disabled = false;
       }
     }
 
@@ -3205,7 +3259,7 @@
             }
             return;
           }
-          runBacklogScan().catch((err) => {
+          runBacklogScan({ full: false }).catch((err) => {
             backlogRunning = false;
             backlogCancelRequested = false;
             setBacklogProgressUI(false,
@@ -3213,11 +3267,24 @@
           });
         });
       }
+      const fullBtn = document.getElementById('backlogFullScanBtn');
+      if (fullBtn && fullBtn.addEventListener) {
+        fullBtn.addEventListener('click', () => {
+          if (backlogRunning) return;
+          runBacklogScan({ full: true }).catch((err) => {
+            backlogRunning = false;
+            backlogCancelRequested = false;
+            setBacklogProgressUI(false,
+              '⚠️ 24시간 전체 검사 오류: ' + (err && err.message ? err.message : String(err)), 0);
+          });
+        });
+      }
       AUTO_CAMERAS.forEach((c) => {
         const ls = getCameraLastSeen(c.key);
         const ms = getLastSeenMs(ls);
-        if (ms !== null) setBacklogCamRow(c.key, `마지막 확인 ${fmtDateKST(new Date(ms))}`, '');
-        else setBacklogCamRow(c.key, '기록 없음 · 최신 10프레임부터 검사', '');
+        if (ms === null) setBacklogCamRow(c.key, '기록 없음 · 최근 24시간 전체 검사', '');
+        else if (Date.now() - ms > BACKLOG_WINDOW_MS) setBacklogCamRow(c.key, `마지막 확인 ${fmtDateKST(new Date(ms))} · 24시간 경과(최근 24시간 전체 검사)`, '');
+        else setBacklogCamRow(c.key, `마지막 확인 ${fmtDateKST(new Date(ms))} · 최대 24시간 이어서 검사`, '');
       });
     }
     initBacklogScan();

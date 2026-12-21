@@ -29,7 +29,8 @@ upgrade must guarantee:
      comet peaks, Python == JS.
   5. The existing 10 manifest fixtures + the v16 CCOR1 drift case (05:15/05:30/05:45) stay
      100% intact (stored Python JSON == new Python == new JS; baseline confident/weak/bg lists).
-  6. Version sync: APP_VERSION/badge/sw.js CACHE_NAME = v18 (PWA + mini-app) and README notes.
+  6. Version sync: APP_VERSION/badge/sw.js CACHE_NAME match (PWA + mini-app) and README notes
+     the current version (v18+; dynamic so later version bumps keep this harness green).
 
 Usage: python3 tests/v18_false_positive_upgrade_harness.py
 """
@@ -503,9 +504,9 @@ def main() -> int:
     pwa_badge = badge_re.search(pwa_html).group(1).strip() if badge_re.search(pwa_html) else None
     mini_badge = badge_re.search(mini_html).group(1).strip() if badge_re.search(mini_html) else None
     cache_ver = cache_re.search(sw_js).group(1) if cache_re.search(sw_js) else None
-    check("v18 version sync: PWA/mini-app APP_VERSION + badge + sw.js CACHE_NAME = v18, README v18",
-          pwa_ver == "v18" and mini_ver == "v18" and pwa_badge == "v18" and mini_badge == "v18"
-          and cache_ver == "v18" and "v18" in readme,
+    check("version sync: PWA/mini-app APP_VERSION + badge + sw.js CACHE_NAME match, README notes current version",
+          pwa_ver is not None and pwa_ver == mini_ver == pwa_badge == mini_badge == cache_ver
+          and pwa_ver in readme,
           f"pwa={pwa_ver}/{pwa_badge} mini={mini_ver}/{mini_badge} cache={cache_ver}")
 
     for r in results:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v17 deterministic harness: 📜 12-hour discovery history + ⏪ backlog scan.
+"""v19 deterministic harness: 📜 24-hour discovery history + ⏪ backlog scan (up to 24h).
 
 Runs the page's inline script in QuickJS against a DOM / Canvas / fetch / Web Audio mock.
 Covers both the GitHub Pages PWA (engine.js path) and the Pickle mini-app page (api/* path).
@@ -15,17 +15,19 @@ Discovery history (soho_comet_history_12h_v1):
     is merged, keeping the higher score
   - 복사 copies the exact timeline and shows 복사됨; 기록 비우기 clears storage + panel
   - all six cameras (C2/C3/CCOR1/CCOR2/COR2A/HI1A) save with their display badges
-  - retained at 11:59:59.999 and 12:00:00.000, expired at 12:00:00.001
+  - retained at 23:59:59.999 and 24:00:00.000, expired at 24:00:00.001
   - browser reload simulation: a fresh context with the saved localStorage JSON still
-    renders the records within 12h, and prunes them after 12h+1ms on load
+    renders the records within 24h, and prunes them after 24h+1ms on load
 
 Backlog scan (soho_comet_last_seen_v1):
   - sliding windows overlap the previous 2 frames after last_seen
   - non-uniform time-jump windows are skipped
-  - first visit without last_seen safely scans only the newest 10 frames (8 windows)
+  - first visit without last_seen scans all normal consecutive triples in the last 24h
+    (no 10-frame cap), windows older than 24h are cut, and last_seen older than 24h
+    falls back to the full 24h scan
   - 6-camera scan shows progress (`C2 2/3 스캔 중 · 전체 2/11`), runs button becomes ⏹️ 중지
   - 0-backlog camera skips as `최신 상태(밀린 구간 없음)`
-  - 70+ discoveries save immediately to the 12h history and trigger the discovery chime
+  - 70+ discoveries save immediately to the 24h history and trigger the discovery chime
   - every completed camera's last_seen advances to its latest frame time + lastCheckedAt
   - a second run finds 0 backlog on all six cameras (latest state, no re-analysis)
   - clicking while running requests cancellation
@@ -176,6 +178,7 @@ globalThis.initialData = {
 
 let __timerId = 0;
 globalThis.setTimeout = () => ++__timerId;
+globalThis.requestAnimationFrame = (cb) => { Promise.resolve().then(() => cb(0)); return ++__timerId; };
 globalThis.clearTimeout = () => {};
 globalThis.setInterval = () => ++__timerId;
 globalThis.clearInterval = () => {};
@@ -425,7 +428,7 @@ EPILOGUE_HISTORY = r"""
 
   // 1. initial state
   check('history panel starts with exact empty message',
-    E.discoveryHistoryList.innerHTML.indexOf('아직 최근 12시간 내 70점 이상 발견 기록이 없어요') >= 0,
+    E.discoveryHistoryList.innerHTML.indexOf('아직 최근 24시간 내 70점 이상 발견 기록이 없어요') >= 0,
     E.discoveryHistoryList.innerHTML);
   check('history storage starts empty', readHist().length === 0);
 
@@ -463,7 +466,7 @@ EPILOGUE_HISTORY = r"""
   clearDiscoveryHistory();
   await pump(3);
   check('clear button clears storage and restores empty message',
-    readHist().length === 0 && E.discoveryHistoryList.innerHTML.indexOf('아직 최근 12시간') >= 0);
+    readHist().length === 0 && E.discoveryHistoryList.innerHTML.indexOf('아직 최근 24시간') >= 0);
 
   // 5. auto C2 integration: saves 70+ and updates last_seen
   __useBacklogFrames = false; __autoRev = 0; __analyzeQueue.length = 0;
@@ -534,7 +537,7 @@ EPILOGUE_HISTORY = r"""
 
   // 9. clear button clears
   E.discoveryHistoryClearBtn.dispatch('click');
-  check('기록 비우기 button clears history', readHist().length === 0 && E.discoveryHistoryList.innerHTML.indexOf('아직 최근 12시간') >= 0);
+  check('기록 비우기 button clears history', readHist().length === 0 && E.discoveryHistoryList.innerHTML.indexOf('아직 최근 24시간') >= 0);
 
   // 10. all six cameras save with display labels
   const six = [
@@ -553,20 +556,20 @@ EPILOGUE_HISTORY = r"""
   check('all six camera badges render (C2 C3 CCOR-1 CCOR-2 COR2-A HI1-A)',
     ['C2', 'C3', 'CCOR-1', 'CCOR-2', 'COR2-A', 'HI1-A'].every((x) => htmlSix.indexOf('>' + x + '<') >= 0), htmlSix.slice(0, 600));
 
-  // 11. TTL expiry: retain through 12h, expire at 12h + 1ms (render/load/save pruning)
+  // 11. TTL expiry: retain through 24h, expire at 24h + 1ms (render/load/save pruning)
   clearDiscoveryHistory();
   applyResultToView(fakeView('C2', namesEx), resultWith(78.1, ptsEx, { camera: 'C2', group: 'Kreutz' }));
   check('TTL seed saved at T0', readHist().length === 1 && readHist()[0].detectedAt === T0);
-  globalThis.__now = T0 + 12 * 3600 * 1000 - 1;
+  globalThis.__now = T0 + 24 * 3600 * 1000 - 1;
   renderDiscoveryHistory();
-  check('record retained at 11:59:59.999', readHist().length === 1, 'len=' + readHist().length);
-  globalThis.__now = T0 + 12 * 3600 * 1000;
+  check('record retained at 23:59:59.999', readHist().length === 1, 'len=' + readHist().length);
+  globalThis.__now = T0 + 24 * 3600 * 1000;
   renderDiscoveryHistory();
-  check('record retained at exactly 12:00:00.000', readHist().length === 1, 'len=' + readHist().length);
-  globalThis.__now = T0 + 12 * 3600 * 1000 + 1;
+  check('record retained at exactly 24:00:00.000', readHist().length === 1, 'len=' + readHist().length);
+  globalThis.__now = T0 + 24 * 3600 * 1000 + 1;
   renderDiscoveryHistory();
-  check('record expired at 12h + 1ms and removed from storage',
-    readHist().length === 0 && E.discoveryHistoryList.innerHTML.indexOf('아직 최근 12시간') >= 0,
+  check('record expired at 24h + 1ms and removed from storage',
+    readHist().length === 0 && E.discoveryHistoryList.innerHTML.indexOf('아직 최근 24시간') >= 0,
     'len=' + readHist().length + ' html=' + E.discoveryHistoryList.innerHTML);
 
   globalThis.__results = results;
@@ -606,8 +609,8 @@ EPILOGUE_BACKLOG = r"""
     twelve.push(`20261221_${hh}${mm}_c2_1024.jpg`);
   }
   const fb = buildBacklogWindows('C2', twelve, null);
-  check('최초 방문(last_seen 없음)은 최신 10프레임(8개 윈도우)만 안전 폴백',
-    fb.windows.length === 8 && fb.windows[0].names[0] === twelve[2],
+  check('최초 방문(last_seen 없음)은 10프레임 제한 없이 최근 24시간 전체(10개 윈도우) 스캔',
+    fb.windows.length === 10 && fb.windows[0].names[0] === twelve[0] && fb.mode === '24h',
     'windows=' + fb.windows.length + ' first=' + (fb.windows[0] && fb.windows[0].names[0]));
 
   // --- full 6-camera backlog scan ---
@@ -633,13 +636,13 @@ EPILOGUE_BACKLOG = r"""
     set(v) { statusVal = String(v); statusLog.push(statusVal); },
   });
   const btnLog = [];
-  let btnVal = '⏪ 밀린 후보 검사 시작';
+  let btnVal = '⏪ 밀린 후보 검사 (최대 24시간)';
   Object.defineProperty(E.backlogScanBtn, 'textContent', {
     configurable: true,
     get() { return btnVal; },
     set(v) { btnVal = String(v); btnLog.push(btnVal); },
   });
-  E.backlogScanBtn.textContent = '⏪ 밀린 후보 검사 시작';
+  E.backlogScanBtn.textContent = '⏪ 밀린 후보 검사 (최대 24시간)';
 
   E.backlogScanBtn.dispatch('click');
   let final = '';
@@ -655,8 +658,8 @@ EPILOGUE_BACKLOG = r"""
   check('진행 표시: `C2 2/3 스캔 중 · 전체 2/11` 패턴이 실시간 로그에 있음',
     statusLog.some((s) => /C2 2\/3 스캔 중 · 전체 \d+\/11/.test(s)),
     JSON.stringify(statusLog.slice(0, 8)));
-  check('실행 중 버튼이 ⏹️ 중지로 바뀌었다가 완료 후 ⏪ 밀린 후보 검사 시작으로 복귀',
-    btnLog.indexOf('⏹️ 중지') >= 0 && btnLog[btnLog.length - 1] === '⏪ 밀린 후보 검사 시작',
+  check('실행 중 버튼이 ⏹️ 중지로 바뀌었다가 완료 후 ⏪ 밀린 후보 검사 (최대 24시간)으로 복귀',
+    btnLog.indexOf('⏹️ 중지') >= 0 && btnLog[btnLog.length - 1] === '⏪ 밀린 후보 검사 (최대 24시간)',
     JSON.stringify(btnLog));
 
   const c3Row = E.backlogCamC3;
@@ -670,7 +673,7 @@ EPILOGUE_BACKLOG = r"""
     c2Row.textContent);
 
   const hist = readHist();
-  check('70점+ 발견 2건이 12시간 기록에 즉시 저장됨 (C2 78.1 / CCOR-1 80.0)',
+  check('70점+ 발견 2건이 24시간 기록에 즉시 저장됨 (C2 78.1 / CCOR-1 80.0)',
     hist.length === 2
       && hist.some((r) => r.camera === 'C2' && r.score === 78.1 && r.names.join('|') === '20261221_0500_c2_1024.jpg|20261221_0512_c2_1024.jpg|20261221_0524_c2_1024.jpg')
       && hist.some((r) => r.camera === 'CCOR1' && r.score === 80.0 && r.names.join('|') === '20261221_0430_ccor1_1024by960.jpg|20261221_0445_ccor1_1024by960.jpg|20261221_0500_ccor1_1024by960.jpg'),
@@ -721,7 +724,7 @@ EPILOGUE_BACKLOG = r"""
   const stopRequested = backlogCancelRequested === true && E.backlogScanBtn.textContent.indexOf('중지') >= 0;
   backlogRunning = false;
   backlogCancelRequested = false;
-  E.backlogScanBtn.textContent = '⏪ 밀린 후보 검사 시작';
+  E.backlogScanBtn.textContent = '⏪ 밀린 후보 검사 (최대 24시간)';
   check('실행 중 버튼 클릭은 중지 요청(⏹️ 중지 중…)으로 동작', stopRequested, E.backlogScanBtn.textContent);
 
   globalThis.__results = results;
@@ -755,18 +758,24 @@ def main() -> int:
         reload_seed = str(raw) if raw else None  # localStorage value is a JSON string
 
     # static title / version checks
-    all_results.append(("PASS " if "📜 최근 12시간 발견 기록 (70점+)" in html else "FAIL ")
-                       + "panel title 최근 12시간 발견 기록 (70점+) exists")
-    all_results.append(("PASS " if "⏪ 밀린 후보 검사 시작" in html else "FAIL ")
-                       + "button label ⏪ 밀린 후보 검사 시작 exists")
+    all_results.append(("PASS " if "📜 최근 24시간 발견 기록 (70점+)" in html else "FAIL ")
+                       + "panel title 최근 24시간 발견 기록 (70점+) exists")
+    all_results.append(("PASS " if "⏪ 밀린 후보 검사 (최대 24시간)" in html else "FAIL ")
+                       + "button label ⏪ 밀린 후보 검사 (최대 24시간) exists")
+    all_results.append(("PASS " if "🕓 24시간 전체 다시 검사" in html else "FAIL ")
+                       + "button label 🕓 24시간 전체 다시 검사 exists")
+    all_results.append(("PASS " if "const BACKLOG_WINDOW_MS = 24 * 60 * 60 * 1000;" in html else "FAIL ")
+                       + "BACKLOG_WINDOW_MS = 24h constant exists")
+    all_results.append(("PASS " if "const DISCOVERY_HISTORY_TTL_MS = 24 * 60 * 60 * 1000;" in html else "FAIL ")
+                       + "DISCOVERY_HISTORY_TTL_MS = 24h constant exists")
 
-    # ---------- run 2: browser reload simulation within 12h ----------
+    # ---------- run 2: browser reload simulation within 24h ----------
     if reload_seed:
         st = {"soho_comet_history_12h_v1": reload_seed}
-        ctx2, _ = new_context(html, mode, st, T0 + 6 * 3600 * 1000)
+        ctx2, _ = new_context(html, mode, st, T0 + 12 * 3600 * 1000)
         err2 = pump(ctx2, 200000)
         if err2:
-            errors.append("reload 6h: " + err2)
+            errors.append("reload 12h: " + err2)
         info2 = json.loads(ctx2.eval(
             "JSON.stringify({len:(JSON.parse(localStorage.getItem('soho_comet_history_12h_v1')||'[]')).length,"
             "html:document.getElementById('discoveryHistoryList').innerHTML})"
@@ -774,11 +783,11 @@ def main() -> int:
         ok2 = (info2["len"] == 2 and "05:00 x=" in info2["html"]
                and ("85.0" in info2["html"] or "91.1" in info2["html"]))
         all_results.append(("PASS " if ok2 else "FAIL ")
-                           + "reload (fresh context) 6h later still shows 12h history from localStorage :: "
+                           + "reload (fresh context) 12h later still shows 24h history from localStorage :: "
                            + f"len={info2['len']}")
 
-        # ---------- run 3: browser reload after 12h + 1ms -> pruned on load ----------
-        ctx3, _ = new_context(html, mode, st, T0 + 12 * 3600 * 1000 + 1)
+        # ---------- run 3: browser reload after 24h + 1ms -> pruned on load ----------
+        ctx3, _ = new_context(html, mode, st, T0 + 24 * 3600 * 1000 + 1)
         err3 = pump(ctx3, 200000)
         if err3:
             errors.append("reload expired: " + err3)
@@ -786,9 +795,9 @@ def main() -> int:
             "JSON.stringify({len:(JSON.parse(localStorage.getItem('soho_comet_history_12h_v1')||'[]')).length,"
             "html:document.getElementById('discoveryHistoryList').innerHTML})"
         ))
-        ok3 = info3["len"] == 0 and "아직 최근 12시간" in info3["html"]
+        ok3 = info3["len"] == 0 and "아직 최근 24시간" in info3["html"]
         all_results.append(("PASS " if ok3 else "FAIL ")
-                           + "reload after 12h + 1ms prunes expired history on load :: "
+                           + "reload after 24h + 1ms prunes expired history on load :: "
                            + f"len={info3['len']}")
     else:
         all_results.append("FAIL reload seed captured from first context")
