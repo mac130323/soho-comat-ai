@@ -30,6 +30,27 @@
   var HARD_LO_FACTOR = 0.70;     // hard speed bound = factor * p0.5 of the 2000-2026 learned distribution
   var HARD_HI_FACTOR = 1.35;     // hard speed bound = factor * p99.5
 
+  // ---- v16: dynamic background star drift (Common-motion Star Drift) for CCOR1/CCOR2/COR2A/HI1A ----
+  // Cameras whose profile has star_angle_deg == 0 do not follow the LASCO +X rule. For those we
+  // estimate the dominant 3-frame star motion vector from a weak-peak matching pass and classify
+  // tracks that follow it (or the CCOR1 apparent horizontal star flow) as background stars.
+  var STAR_WEAK_PCTL_K = 0.30;   // weak-peak pass threshold = max(PEAK_MIN_THR, 0.30 * p99.9)
+  var STAR_WEAK_MAX_PEAKS = 400; // peaks kept per frame in the weak-peak pass
+  var STAR_VEC_ANGLE_TOL = 15.0; // deg: members of one common-motion vector
+  var STAR_VEC_SPEED_LO = 0.6;   // ±40% speed agreement (lower)
+  var STAR_VEC_SPEED_HI = 1.6;   // ±40% speed agreement (upper)
+  var STAR_VEC_STEP_TOL = 2.5;   // px: or |step - step| <= 2.5
+  var STAR_VEC_MIN_SUPPORT = 3;  // at least 3 tracks share direction & speed
+  var STAR_VEC_MAX_PERP = 1.0;   // straightness for star-flow seed tracks
+  var STAR_VEC_MIN_COS = 0.97;
+  var STAR_HORIZ_DY_MAX = 1.5;   // px per step: CCOR1 apparent horizontal star flow |dy| <= 1.5
+  var STAR_HORIZ_SPEED_LO = 3.0; // px/h (1024-equivalent)
+  var STAR_HORIZ_SPEED_HI = 14.0;
+  var STAR_HORIZ_ANGLE_TOL = 20.0;       // deg: horizontal flow vs cluster vector
+  var STAR_HORIZ_SPEED_RATIO_LO = 0.5;
+  var STAR_HORIZ_SPEED_RATIO_HI = 1.8;
+
+
   // ---- v14: normal consecutive-3 cadence (anti time-jump) ----
   // Nominal frame spacing per camera (minutes). A consecutive pair must fall within
   // [0.5 * nominal, 2.0 * nominal]; jumps outside that window are satellite data gaps.
@@ -641,6 +662,106 @@
   }
 
   // ------------------------------------------------------------------------
+  // v16: dynamic background star drift helpers (mirror app.py)
+  // ------------------------------------------------------------------------
+
+  function angDiffDeg(a, b) {
+    return Math.abs((((a - b + 180.0) % 360.0 + 360.0) % 360.0) - 180.0);
+  }
+
+  // All 3-frame peak chains from the weak peak sets (same geometric rules as raw_tracks).
+  // Returns [x0, y0, x1, y1, x2, y2, s1, l2, perp, cosang] in P0 -> P1 -> P2 ascending order.
+  function matchWeakTracks(P0, P1, P2, min_step, max_step, min_cos_turn, max_perp) {
+    var out = [];
+    if (!(P0.xs.length && P1.xs.length && P2.xs.length)) return out;
+    for (var i0 = 0; i0 < P0.xs.length; i0++) {
+      var x0 = P0.xs[i0], y0 = P0.ys[i0];
+      for (var j1 = 0; j1 < P1.xs.length; j1++) {
+        var dx1 = P1.xs[j1] - x0, dy1 = P1.ys[j1] - y0;
+        var s1 = Math.hypot(dx1, dy1);
+        if (!(s1 >= min_step && s1 <= max_step)) continue;
+        var ux = dx1 / s1, uy = dy1 / s1;
+        var x1 = P1.xs[j1], y1 = P1.ys[j1];
+        for (var k2 = 0; k2 < P2.xs.length; k2++) {
+          var w2x = P2.xs[k2] - x1, w2y = P2.ys[k2] - y1;
+          var l2 = Math.hypot(w2x, w2y);
+          if (!(l2 >= MIN_STEP_RATIO * s1 && l2 <= MAX_STEP_RATIO * s1 && l2 <= max_step)) continue;
+          var cosang = (w2x * ux + w2y * uy) / (l2 + 1e-6);
+          var perp = Math.abs(w2x * uy - w2y * ux);
+          if (!(cosang >= min_cos_turn && perp <= max_perp)) continue;
+          out.push([x0, y0, x1, y1, P2.xs[k2], P2.ys[k2], s1, l2, perp, cosang]);
+        }
+      }
+    }
+    return out;
+  }
+
+  // Dominant common-motion vector among straight, constant-speed weak 3-frame tracks.
+  // Returns [internal {angle, speed, step} | null, public star_flow object].
+  function estimateStarFlow(weak_tracks, gap_min) {
+    var publicNone = { found: false, support: 0, angle_deg: null, speed_px_hr: null, dx_px: null, dy_px: null, step_px: null };
+    var elig = [];
+    for (var i = 0; i < weak_tracks.length; i++) {
+      var t = weak_tracks[i];
+      var x0 = t[0], y0 = t[1], x2 = t[4], y2 = t[5], s1 = t[6], l2 = t[7], perp = t[8], cosang = t[9];
+      var smax = Math.max(s1, l2), smin = Math.min(s1, l2);
+      if (smax <= 1e-9) continue;
+      if (smin / smax < STAR_VEC_SPEED_LO) continue;
+      if (Math.abs(s1 - l2) > STAR_VEC_STEP_TOL) continue;
+      if (perp > STAR_VEC_MAX_PERP || cosang < STAR_VEC_MIN_COS) continue;
+      var dx = x2 - x0, dy = y2 - y0;
+      var ang = Math.atan2(dy, dx) * 180.0 / Math.PI;
+      var speed_hr = (s1 + l2) * (60.0 / gap_min);
+      var step_avg = (s1 + l2) / 2.0;
+      elig.push([dx, dy, ang, speed_hr, step_avg]);
+    }
+    var best = null;
+    for (i = 0; i < elig.length; i++) {
+      var seed = elig[i];
+      var members = [];
+      for (var j = 0; j < elig.length; j++) {
+        var tt = elig[j];
+        if (angDiffDeg(tt[2], seed[2]) > STAR_VEC_ANGLE_TOL) continue;
+        var ratio = seed[3] > 1e-9 ? tt[3] / seed[3] : 0.0;
+        if ((STAR_VEC_SPEED_LO <= ratio && ratio <= STAR_VEC_SPEED_HI) || Math.abs(tt[4] - seed[4]) <= STAR_VEC_STEP_TOL) {
+          members.push(tt);
+        }
+      }
+      if (members.length >= STAR_VEC_MIN_SUPPORT && (best === null || members.length > best.length)) best = members;
+    }
+    if (best === null) return [null, publicNone];
+    var n = best.length, sxdx = 0, sxdy = 0, sspd = 0, sstep = 0;
+    for (i = 0; i < n; i++) { sxdx += best[i][0]; sxdy += best[i][1]; sspd += best[i][3]; sstep += best[i][4]; }
+    var mdx = sxdx / n, mdy = sxdy / n;
+    var mang = Math.atan2(mdy, mdx) * 180.0 / Math.PI;
+    var mspd = sspd / n, mstep = sstep / n;
+    return [{ angle: mang, speed: mspd, step: mstep },
+      { found: true, support: n, angle_deg: pyRound(mang, 1), speed_px_hr: pyRound(mspd, 1),
+        dx_px: pyRound(mdx, 1), dy_px: pyRound(mdy, 1), step_px: pyRound(mstep, 1) }];
+  }
+
+  // v16 star classification for cameras with star_angle_deg == 0.
+  function isDynamicStar(x0, y0, x1, y1, x2, y2, s1, l2, angle_deg, speed_hr, star_flow) {
+    var common = false;
+    if (star_flow !== null) {
+      if (angDiffDeg(angle_deg, star_flow.angle) <= STAR_VEC_ANGLE_TOL) {
+        var ratio = star_flow.speed > 1e-9 ? speed_hr / star_flow.speed : 0.0;
+        if ((STAR_VEC_SPEED_LO <= ratio && ratio <= STAR_VEC_SPEED_HI) ||
+            Math.abs((s1 + l2) / 2.0 - star_flow.step) <= STAR_VEC_STEP_TOL) common = true;
+      }
+    }
+    var dx1 = x1 - x0, dy1 = y1 - y0, dx2 = x2 - x1, dy2 = y2 - y1;
+    var horiz = (dx1 > 0 && dx2 > 0 && Math.abs(dy1) <= STAR_HORIZ_DY_MAX && Math.abs(dy2) <= STAR_HORIZ_DY_MAX &&
+                 STAR_HORIZ_SPEED_LO <= speed_hr && speed_hr <= STAR_HORIZ_SPEED_HI);
+    if (horiz && star_flow !== null) {
+      var ratio2 = star_flow.speed > 1e-9 ? speed_hr / star_flow.speed : 0.0;
+      if (!(angDiffDeg(angle_deg, star_flow.angle) <= STAR_HORIZ_ANGLE_TOL &&
+            STAR_HORIZ_SPEED_RATIO_LO <= ratio2 && ratio2 <= STAR_HORIZ_SPEED_RATIO_HI)) horiz = false;
+    }
+    return !!(common || horiz);
+  }
+
+  // ------------------------------------------------------------------------
   // Main analysis pipeline
   // ------------------------------------------------------------------------
 
@@ -745,6 +866,8 @@
     // Peak extraction per frame
     var peaks_per_frame = [];
     var thresholds = [];
+    var dynamic_star = !(cfg.star_angle_deg > 0);
+    var weak_peaks_per_frame = [];
     var max_peaks = cfg.max_peaks;
     for (idx = 0; idx < 3; idx++) {
       var sharpIdx = sharp_maps[idx];
@@ -801,6 +924,44 @@
       } else {
         peaks_per_frame.push({ xs: xsList, ys: ysList, vals: valsList });
       }
+      // v16: weak-peak pass (star-flow search only) for dynamic-star cameras
+      if (dynamic_star) {
+        var thrW = Math.max(PEAK_MIN_THR, STAR_WEAK_PCTL_K * p999);
+        var wxs = [], wys = [], wvals = [];
+        for (yy = 0; yy < h; yy++) {
+          for (xx = 0; xx < w; xx++) {
+            var v0w = sharpIdx[yy * w + xx];
+            if (!(v0w > thrW)) continue;
+            var lmw = -Infinity;
+            for (var kyw = 0; kyw < 5; kyw++) {
+              var rowOffw = (yy + kyw) * (w + 4) + xx;
+              for (var kxw = 0; kxw < 5; kxw++) {
+                var mvw = smPad[rowOffw + kxw];
+                if (mvw > lmw) lmw = mvw;
+              }
+            }
+            if (sm[yy * w + xx] >= lmw - 1e-6) {
+              wxs.push(xx); wys.push(yy); wvals.push(v0w);
+            }
+          }
+        }
+        if (wxs.length > STAR_WEAK_MAX_PEAKS) {
+          var worder = new Array(wxs.length);
+          for (i = 0; i < worder.length; i++) worder[i] = i;
+          worder.sort(function (a, b) {
+            var dw = wvals[a] - wvals[b];
+            return dw !== 0 ? dw : a - b;
+          });
+          var wkeep = worder.slice(worder.length - STAR_WEAK_MAX_PEAKS);
+          var wkxs = new Array(STAR_WEAK_MAX_PEAKS), wkys = new Array(STAR_WEAK_MAX_PEAKS), wkvs = new Array(STAR_WEAK_MAX_PEAKS);
+          for (i = 0; i < STAR_WEAK_MAX_PEAKS; i++) {
+            wkxs[i] = wxs[wkeep[i]]; wkys[i] = wys[wkeep[i]]; wkvs[i] = wvals[wkeep[i]];
+          }
+          weak_peaks_per_frame.push({ xs: wkxs, ys: wkys, vals: wkvs });
+        } else {
+          weak_peaks_per_frame.push({ xs: wxs, ys: wys, vals: wvals });
+        }
+      }
     }
 
     var MIN_STEP = cfg.min_step, MAX_STEP = cfg.max_step;
@@ -841,6 +1002,17 @@
     var bg_stars = [];
     var rejected_speed = 0;
 
+    // v16: dominant background-star motion vector from the weak-peak 3-frame matches
+    var star_flow_public = { found: false, support: 0, angle_deg: null, speed_px_hr: null, dx_px: null, dy_px: null, step_px: null };
+    var star_flow = null;
+    if (dynamic_star && weak_peaks_per_frame.length === 3) {
+      var weak_tracks = matchWeakTracks(weak_peaks_per_frame[0], weak_peaks_per_frame[1], weak_peaks_per_frame[2],
+        MIN_STEP, MAX_STEP, MIN_COS_TURN, MAX_PERP);
+      var star_est = estimateStarFlow(weak_tracks, cfg.gap_min);
+      star_flow = star_est[0];
+      star_flow_public = star_est[1];
+    }
+
     function quickScore(t) {
       var v0 = t[2], v1 = t[5], v2 = t[8], perp = t[9], cosang = t[10];
       var mxv = Math.max(v0, v1, v2), mnv = Math.min(v0, v1, v2);
@@ -876,7 +1048,13 @@
 
       // background star drift: stars move +X (right) nearly horizontally in LASCO
       var angle_deg = Math.atan2(tdy, tdx) * 180.0 / Math.PI;
-      var is_star_drift = !!(cfg.star_angle_deg > 0 && tdx > 0 && Math.abs(angle_deg) <= cfg.star_angle_deg);
+      var is_star_drift;
+      if (cfg.star_angle_deg > 0) {
+        is_star_drift = !!(tdx > 0 && Math.abs(angle_deg) <= cfg.star_angle_deg);
+      } else {
+        // v16: dynamic common-motion star vector + CCOR1 apparent horizontal star flow
+        is_star_drift = isDynamicStar(x0, y0, x1, y1, x2, y2, s1, l2, angle_deg, speed_hr, star_flow);
+      }
 
       var mxv = Math.max(v0, v1, v2), mnv = Math.min(v0, v1, v2);
       var b_ratio = mnv / (mxv + 1e-6);
@@ -932,6 +1110,7 @@
         err_px: pyRound(perp * 2.0, 1),
         star_angle_deg: pyRound(angle_deg, 1),
         is_star_drift: is_star_drift,
+        is_star: is_star_drift,
         predicted_group: predicted_group,
         group_similarity: pyRound(grp_sim, 3),
         mixture_similarity: pyRound(mix_sim, 3),
@@ -1027,6 +1206,8 @@
       rejected_speed_count: rejected_speed,
       candidate_cutoff: CANDIDATE_MIN_SCORE,
       bg_stars: bg_stars.slice(0, 4),
+      filtered_stars: bg_stars,
+      star_flow: star_flow_public,
       reports_checked: reports_checked,
       known_reports_for_camera: known_reports_for_camera,
       learned_count: learned,
@@ -1171,6 +1352,9 @@
     speedPlausibility: speedPlausibility,
     groupSimilarities: groupSimilarities,
     knownMatch: knownMatch,
+    angDiffDeg: angDiffDeg,
+    estimateStarFlow: estimateStarFlow,
+    isDynamicStar: isDynamicStar,
     analyzeFrames: analyzeFrames,
     parseReportsHtml: parseReportsHtml,
     parseReportsMarkdown: parseReportsMarkdown,
