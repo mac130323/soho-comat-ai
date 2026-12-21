@@ -49,6 +49,52 @@
   var STAR_HORIZ_ANGLE_TOL = 20.0;       // deg: horizontal flow vs cluster vector
   var STAR_HORIZ_SPEED_RATIO_LO = 0.5;
   var STAR_HORIZ_SPEED_RATIO_HI = 1.8;
+  var STAR_DRIFT_SCORE_MULT = 0.30;
+
+  // ---- v18: FOV border / info-bar masking, compact-core validation, time-normalized star flow ----
+  // FOV border: a peak whose r=10 px disk contains >= 15% dead black pixels (val <= 4) sits on
+  // the black dead border of the field of view and is dropped from peak extraction.
+  // CCOR1/CCOR2 (GOES-19 CCOR-1 / SOLAR-1 CCOR-2 JPEGs): bottom info bar + bottom FOV edge
+  // guard zone (y >= floor(512 * 0.85) = 435) is excluded; their valid FOV also contains
+  // zero-luma shadows (occulter pylon, dark streamer gaps), so the raw val<=4 neighbourhood
+  // rule is NOT applied to CCOR1/CCOR2. All other cameras use the rule.
+  var FOV_BORDER_RADIUS = 10;
+  var FOV_BORDER_BLACK_VAL = 4.0;
+  var FOV_BORDER_BLACK_FRAC = 0.15;
+  var CCOR1_BOTTOM_BAR_FRAC = 0.85;
+  var CCOR1_CAMERAS = { CCOR1: true, CCOR2: true };
+  // Compact point-core validation (v18): per frame on the sharp (high-pass) map at the peak:
+  //   local_snr_i = (3x3 max - median(ring 5..9 px)) / max(std(ring 5..9 px), 1.0)
+  //   conc_i      = sum_pos(sharp, r <= 3 px) / sum_pos(sharp, r <= 9 px)
+  // Pass = all 3 frames compact (min local_snr >= 3.0) AND mean conc >= 0.15.
+  // Tracks that fail cannot be promoted to confident (>= 70): score capped at 69.0.
+  var COMPACT_SNR_FLOOR = 1.0;
+  var COMPACT_SNR_MIN = 3.0;
+  var COMPACT_CONC_MIN = 0.15;
+  var COMPACT_SCORE_CAP = 69.0;
+
+  var FOV_DISK_OFFSETS = [];
+  (function () {
+    var r = FOV_BORDER_RADIUS;
+    for (var dy = -r; dy <= r; dy++) for (var dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy <= r * r) FOV_DISK_OFFSETS.push([dy, dx]);
+    }
+  })();
+  var COMPACT_CORE_OFFSETS = [];
+  for (var cdy = -1; cdy <= 1; cdy++) for (var cdx = -1; cdx <= 1; cdx++) COMPACT_CORE_OFFSETS.push([cdy, cdx]);
+  var COMPACT_RING_OFFSETS = [];
+  for (var rdy = -9; rdy <= 9; rdy++) for (var rdx = -9; rdx <= 9; rdx++) {
+    var rr2 = rdx * rdx + rdy * rdy;
+    if (rr2 >= 25 && rr2 <= 81) COMPACT_RING_OFFSETS.push([rdy, rdx]);
+  }
+  var COMPACT_CONC_NUM_OFFSETS = [];
+  for (var ndy = -3; ndy <= 3; ndy++) for (var ndx = -3; ndx <= 3; ndx++) {
+    if (ndx * ndx + ndy * ndy <= 9) COMPACT_CONC_NUM_OFFSETS.push([ndy, ndx]);
+  }
+  var COMPACT_CONC_OUT_OFFSETS = [];
+  for (var ody = -9; ody <= 9; ody++) for (var odx = -9; odx <= 9; odx++) {
+    if (odx * odx + ody * ody <= 81) COMPACT_CONC_OUT_OFFSETS.push([ody, odx]);
+  }
 
 
   // ---- v14: normal consecutive-3 cadence (anti time-jump) ----
@@ -697,23 +743,43 @@
   }
 
   // Dominant common-motion vector among straight, constant-speed weak 3-frame tracks.
+  // v18: time-normalized velocity vectors — the two frame segments may have different gaps
+  // (gap12 vs gap23, e.g. COR2-A 15+30 min): each segment is converted to a 1024-px/hr
+  // velocity vector (vx, vy) before testing constant speed / straight motion. With uniform
+  // gaps (gap12 == gap23 == gap_min) the numbers are identical to v16.
   // Returns [internal {angle, speed, step} | null, public star_flow object].
-  function estimateStarFlow(weak_tracks, gap_min) {
-    var publicNone = { found: false, support: 0, angle_deg: null, speed_px_hr: null, dx_px: null, dy_px: null, step_px: null };
+  function estimateStarFlow(weak_tracks, gap_min, gap12, gap23) {
+    var publicNone = { found: false, support: 0, angle_deg: null, speed_px_hr: null, dx_px: null, dy_px: null, step_px: null, vx_px_hr: null, vy_px_hr: null };
+    var g12 = (gap12 !== undefined && gap12 !== null && parseFloat(gap12) > 0) ? parseFloat(gap12) : parseFloat(gap_min);
+    var g23 = (gap23 !== undefined && gap23 !== null && parseFloat(gap23) > 0) ? parseFloat(gap23) : parseFloat(gap_min);
+    var uniform_gap = Math.abs(g12 - g23) <= 1e-9;
+    var g_ref = 0.5 * (g12 + g23);
+    var speed_step_tol = STAR_VEC_STEP_TOL * 2.0 * (60.0 / g_ref);
     var elig = [];
     for (var i = 0; i < weak_tracks.length; i++) {
       var t = weak_tracks[i];
-      var x0 = t[0], y0 = t[1], x2 = t[4], y2 = t[5], s1 = t[6], l2 = t[7], perp = t[8], cosang = t[9];
-      var smax = Math.max(s1, l2), smin = Math.min(s1, l2);
+      var x0 = t[0], y0 = t[1], x1 = t[2], y1 = t[3], x2 = t[4], y2 = t[5], s1 = t[6], l2 = t[7], perp = t[8], cosang = t[9];
+      if (perp > STAR_VEC_MAX_PERP || cosang < STAR_VEC_MIN_COS) continue;
+      var spd1 = 2.0 * s1 * (60.0 / g12);
+      var spd2 = 2.0 * l2 * (60.0 / g23);
+      var smax = Math.max(spd1, spd2), smin = Math.min(spd1, spd2);
       if (smax <= 1e-9) continue;
       if (smin / smax < STAR_VEC_SPEED_LO) continue;
-      if (Math.abs(s1 - l2) > STAR_VEC_STEP_TOL) continue;
-      if (perp > STAR_VEC_MAX_PERP || cosang < STAR_VEC_MIN_COS) continue;
+      if (Math.abs(spd1 - spd2) > speed_step_tol) continue;
+      var vx1 = (x1 - x0) * 2.0 * (60.0 / g12), vy1 = (y1 - y0) * 2.0 * (60.0 / g12);
+      var vx2 = (x2 - x1) * 2.0 * (60.0 / g23), vy2 = (y2 - y1) * 2.0 * (60.0 / g23);
+      var vx = 0.5 * (vx1 + vx2), vy = 0.5 * (vy1 + vy2);
       var dx = x2 - x0, dy = y2 - y0;
-      var ang = Math.atan2(dy, dx) * 180.0 / Math.PI;
-      var speed_hr = (s1 + l2) * (60.0 / gap_min);
+      var ang, speed_hr;
+      if (uniform_gap) {
+        ang = Math.atan2(dy, dx) * 180.0 / Math.PI;
+        speed_hr = (s1 + l2) * (60.0 / gap_min);
+      } else {
+        ang = Math.atan2(vy, vx) * 180.0 / Math.PI;
+        speed_hr = Math.hypot(vx, vy);
+      }
       var step_avg = (s1 + l2) / 2.0;
-      elig.push([dx, dy, ang, speed_hr, step_avg]);
+      elig.push([vx, vy, ang, speed_hr, step_avg, dx, dy]);
     }
     var best = null;
     for (i = 0; i < elig.length; i++) {
@@ -730,14 +796,16 @@
       if (members.length >= STAR_VEC_MIN_SUPPORT && (best === null || members.length > best.length)) best = members;
     }
     if (best === null) return [null, publicNone];
-    var n = best.length, sxdx = 0, sxdy = 0, sspd = 0, sstep = 0;
-    for (i = 0; i < n; i++) { sxdx += best[i][0]; sxdy += best[i][1]; sspd += best[i][3]; sstep += best[i][4]; }
+    var n = best.length, sxdx = 0, sxdy = 0, sspd = 0, sstep = 0, svx = 0, svy = 0;
+    for (i = 0; i < n; i++) { sxdx += best[i][5]; sxdy += best[i][6]; svx += best[i][0]; svy += best[i][1]; sspd += best[i][3]; sstep += best[i][4]; }
     var mdx = sxdx / n, mdy = sxdy / n;
-    var mang = Math.atan2(mdy, mdx) * 180.0 / Math.PI;
+    var mvx = svx / n, mvy = svy / n;
+    var mang = uniform_gap ? Math.atan2(mdy, mdx) * 180.0 / Math.PI : Math.atan2(mvy, mvx) * 180.0 / Math.PI;
     var mspd = sspd / n, mstep = sstep / n;
     return [{ angle: mang, speed: mspd, step: mstep },
       { found: true, support: n, angle_deg: pyRound(mang, 1), speed_px_hr: pyRound(mspd, 1),
-        dx_px: pyRound(mdx, 1), dy_px: pyRound(mdy, 1), step_px: pyRound(mstep, 1) }];
+        dx_px: pyRound(mdx, 1), dy_px: pyRound(mdy, 1), step_px: pyRound(mstep, 1),
+        vx_px_hr: pyRound(mvx, 1), vy_px_hr: pyRound(mvy, 1) }];
   }
 
   // v16 star classification for cameras with star_angle_deg == 0.
@@ -759,6 +827,69 @@
             STAR_HORIZ_SPEED_RATIO_LO <= ratio2 && ratio2 <= STAR_HORIZ_SPEED_RATIO_HI)) horiz = false;
     }
     return !!(common || horiz);
+  }
+
+  // ------------------------------------------------------------------------
+  // v18: FOV border / info-bar masking + compact point-core validation helpers
+  // ------------------------------------------------------------------------
+
+  // True when a peak sits on the dead/border black frame of the FOV.
+  // CCOR1/CCOR2: bottom info bar + bottom FOV edge guard (y >= floor(512 * 0.85) = 435).
+  // Every other camera: a peak whose r=10 px disk has >= 15% dead black pixels (val <= 4).
+  function fovBorderPeak(img, x, y, camera) {
+    if (CCOR1_CAMERAS[camera]) return y >= Math.floor(H * CCOR1_BOTTOM_BAR_FRAC);
+    var black = 0, total = 0;
+    for (var k = 0; k < FOV_DISK_OFFSETS.length; k++) {
+      var yy = y + FOV_DISK_OFFSETS[k][0], xx = x + FOV_DISK_OFFSETS[k][1];
+      if (yy >= 0 && yy < H && xx >= 0 && xx < W) {
+        total++;
+        if (img[yy * W + xx] <= FOV_BORDER_BLACK_VAL) black++;
+      }
+    }
+    return total > 0 && (black / total) >= FOV_BORDER_BLACK_FRAC;
+  }
+
+  // Compact point-core profile of a 3-frame track on the sharp (high-pass) maps.
+  // Returns [snr_min, snr_avg, conc_avg, ok].
+  function compactCoreMetrics(sharp_maps, pts) {
+    var snrs = [], concs = [];
+    for (var i = 0; i < pts.length; i++) {
+      var arr = sharp_maps[i];
+      var x = Math.round(pts[i][0]), y = Math.round(pts[i][1]);
+      if (x < 9 || y < 9 || x >= W - 9 || y >= H - 9) return [0.0, 0.0, 0.0, false];
+      var core = -1e30;
+      for (var k = 0; k < COMPACT_CORE_OFFSETS.length; k++) {
+        var v = arr[(y + COMPACT_CORE_OFFSETS[k][0]) * W + (x + COMPACT_CORE_OFFSETS[k][1])];
+        if (v > core) core = v;
+      }
+      var ring = new Array(COMPACT_RING_OFFSETS.length);
+      for (k = 0; k < COMPACT_RING_OFFSETS.length; k++) {
+        ring[k] = arr[(y + COMPACT_RING_OFFSETS[k][0]) * W + (x + COMPACT_RING_OFFSETS[k][1])];
+      }
+      ring.sort(function (a, b) { return a - b; });
+      var n = ring.length;
+      var med = (n % 2) ? ring[(n - 1) / 2] : 0.5 * (ring[n / 2 - 1] + ring[n / 2]);
+      var ss = 0.0;
+      for (k = 0; k < n; k++) { var d = ring[k] - med; ss += d * d; }
+      var std = Math.sqrt(ss / n);
+      var snr = (core - med) / Math.max(std, COMPACT_SNR_FLOOR);
+      var num = 0.0, den = 0.0;
+      for (k = 0; k < COMPACT_CONC_NUM_OFFSETS.length; k++) {
+        var vn = arr[(y + COMPACT_CONC_NUM_OFFSETS[k][0]) * W + (x + COMPACT_CONC_NUM_OFFSETS[k][1])];
+        if (vn > 0) num += vn;
+      }
+      for (k = 0; k < COMPACT_CONC_OUT_OFFSETS.length; k++) {
+        var vd = arr[(y + COMPACT_CONC_OUT_OFFSETS[k][0]) * W + (x + COMPACT_CONC_OUT_OFFSETS[k][1])];
+        if (vd > 0) den += vd;
+      }
+      var conc = num / Math.max(den, 1e-6);
+      snrs.push(snr);
+      concs.push(conc);
+    }
+    var smin = snrs[0], ssum = 0, csum = 0;
+    for (i = 0; i < snrs.length; i++) { if (snrs[i] < smin) smin = snrs[i]; ssum += snrs[i]; csum += concs[i]; }
+    var ok = !!(smin >= COMPACT_SNR_MIN && (csum / concs.length) >= COMPACT_CONC_MIN);
+    return [smin, ssum / snrs.length, csum / concs.length, ok];
   }
 
   // ------------------------------------------------------------------------
@@ -869,6 +1000,7 @@
     var dynamic_star = !(cfg.star_angle_deg > 0);
     var weak_peaks_per_frame = [];
     var max_peaks = cfg.max_peaks;
+    var border_removed = 0;
     for (idx = 0; idx < 3; idx++) {
       var sharpIdx = sharp_maps[idx];
       var sm = smooth3(sharpIdx);
@@ -903,6 +1035,7 @@
             }
           }
           if (sm[yy * w + xx] >= lm - 1e-6) {
+            if (fovBorderPeak(imgs[idx], xx, yy, camera)) { border_removed++; continue; }
             xsList.push(xx); ysList.push(yy); valsList.push(v0);
           }
         }
@@ -941,6 +1074,7 @@
               }
             }
             if (sm[yy * w + xx] >= lmw - 1e-6) {
+              if (fovBorderPeak(imgs[idx], xx, yy, camera)) { border_removed++; continue; }
               wxs.push(xx); wys.push(yy); wvals.push(v0w);
             }
           }
@@ -1003,12 +1137,12 @@
     var rejected_speed = 0;
 
     // v16: dominant background-star motion vector from the weak-peak 3-frame matches
-    var star_flow_public = { found: false, support: 0, angle_deg: null, speed_px_hr: null, dx_px: null, dy_px: null, step_px: null };
+    var star_flow_public = { found: false, support: 0, angle_deg: null, speed_px_hr: null, dx_px: null, dy_px: null, step_px: null, vx_px_hr: null, vy_px_hr: null };
     var star_flow = null;
     if (dynamic_star && weak_peaks_per_frame.length === 3) {
       var weak_tracks = matchWeakTracks(weak_peaks_per_frame[0], weak_peaks_per_frame[1], weak_peaks_per_frame[2],
         MIN_STEP, MAX_STEP, MIN_COS_TURN, MAX_PERP);
-      var star_est = estimateStarFlow(weak_tracks, cfg.gap_min);
+      var star_est = estimateStarFlow(weak_tracks, cfg.gap_min, cadence.gap12, cadence.gap23);
       star_flow = star_est[0];
       star_flow_public = star_est[1];
     }
@@ -1099,6 +1233,11 @@
       if (is_star_drift) score *= 0.30;
       if (cadence_penalty !== 1.0) score *= cadence_penalty; // v14: non-uniform time jump discount
       score = Math.max(0.0, Math.min(100.0, score));
+      // v18: compact point-core validation (all 3 frames): broad coronal-streamer fluctuations
+      // cannot be promoted to a confident (>= 70) candidate -> score capped below the cutoff.
+      var compact = compactCoreMetrics(sharp_maps, [[x0, y0], [x1, y1], [x2, y2]]);
+      var compact_snr_min = compact[0], compact_snr_avg = compact[1], compact_conc = compact[2], compact_ok = compact[3];
+      if (!compact_ok && score > COMPACT_SCORE_CAP) score = COMPACT_SCORE_CAP;
 
       var entry = {
         score: pyRound(score, 1),
@@ -1116,6 +1255,12 @@
         mixture_similarity: pyRound(mix_sim, 3),
         group_scores: grp_scores,
         morphology: avg,
+        compact_core: {
+          snr_min: pyRound(compact_snr_min, 2),
+          snr_avg: pyRound(compact_snr_avg, 2),
+          conc: pyRound(compact_conc, 3),
+          ok: compact_ok
+        },
         components: {
           fit: pyRound(fit, 3),
           brightness_consistency: pyRound(b_ratio, 3),
@@ -1178,6 +1323,7 @@
         cos_sun: wc.cos_sun,
         predicted_group: wc.predicted_group,
         morphology: { comet_likeness: wc.morphology.comet_likeness },
+        compact_core: wc.compact_core,
         pts_512: wc.pts_512,
         pts_orig: wc.pts_orig,
         pts_1024: wc.pts_1024
@@ -1213,6 +1359,7 @@
       learned_count: learned,
       model_info: modelInfo(model),
       peak_thresholds: thresholds,
+      fov_border_filtered: border_removed,
       frame_gap_assumed_min: cfg.gap_min,
       is_uniform_cadence: cadence.is_uniform,
       cadence_warning: cadence.warning,
@@ -1333,6 +1480,12 @@
     MAX_WEAK: MAX_WEAK,
     HARD_LO_FACTOR: HARD_LO_FACTOR,
     HARD_HI_FACTOR: HARD_HI_FACTOR,
+    FOV_BORDER_BLACK_VAL: FOV_BORDER_BLACK_VAL,
+    FOV_BORDER_BLACK_FRAC: FOV_BORDER_BLACK_FRAC,
+    CCOR1_BOTTOM_BAR_FRAC: CCOR1_BOTTOM_BAR_FRAC,
+    COMPACT_SNR_MIN: COMPACT_SNR_MIN,
+    COMPACT_CONC_MIN: COMPACT_CONC_MIN,
+    COMPACT_SCORE_CAP: COMPACT_SCORE_CAP,
     CAM_FALLBACK: CAM_FALLBACK,
     NOMINAL_GAP_MIN: NOMINAL_GAP_MIN,
     CADENCE_PENALTY: CADENCE_PENALTY,
@@ -1355,6 +1508,8 @@
     angDiffDeg: angDiffDeg,
     estimateStarFlow: estimateStarFlow,
     isDynamicStar: isDynamicStar,
+    fovBorderPeak: fovBorderPeak,
+    compactCoreMetrics: compactCoreMetrics,
     analyzeFrames: analyzeFrames,
     parseReportsHtml: parseReportsHtml,
     parseReportsMarkdown: parseReportsMarkdown,
