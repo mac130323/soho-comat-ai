@@ -47,6 +47,31 @@ EXTRA = {
     ]),
 }
 
+# v13: real archive triplets for the newly added cameras (orig_size = frame width, gap_min = real spacing)
+V13 = "/workspace/downloads/soho/v13"
+V13_SCENARIOS = {
+    "CCOR1": ("CCOR1", [
+        f"{V13}/20261215_1015_ccor1_1024by960.jpg",
+        f"{V13}/20261215_1030_ccor1_1024by960.jpg",
+        f"{V13}/20261215_1045_ccor1_1024by960.jpg",
+    ], 1204, 15.0),
+    "CCOR2": ("CCOR2", [
+        f"{V13}/20261217_1100_ccor2_1024by960.jpg",
+        f"{V13}/20261217_1115_ccor2_1024by960.jpg",
+        f"{V13}/20261217_1130_ccor2_1024by960.jpg",
+    ], 1204, 15.0),
+    "COR2A": ("COR2A", [
+        f"{V13}/20261218_232330_dbc2A.png",
+        f"{V13}/20261218_233830_dbc2A.png",
+        f"{V13}/20261218_235330_dbc2A.png",
+    ], 1024, 15.0),
+    "HI1A": ("HI1A", [
+        f"{V13}/20261218_220831_tbh1A.png",
+        f"{V13}/20261218_224831_tbh1A.png",
+        f"{V13}/20261218_232831_tbh1A.png",
+    ], 1024, 40.0),
+}
+
 
 def frontend_b64(path):
     """Mimic browser: draw into 512x512 canvas, toDataURL('image/jpeg', 0.78)."""
@@ -74,6 +99,9 @@ manifest = []
 scenarios = [("C2", "C2", SAMPLE["C2"]), ("C3", "C3", SAMPLE["C3"])]
 for name, (cam, paths) in EXTRA.items():
     scenarios.append((name, cam, paths))
+for name, (cam, paths, orig, gap) in V13_SCENARIOS.items():
+    if all(os.path.exists(p) for p in paths):
+        scenarios.append((name, cam, paths))
 
 
 def add_blob(arr, cx, cy, amp, sx, sy, ang):
@@ -133,8 +161,16 @@ if "--synthetic" in sys.argv or True:
 
 for name, cam, paths in scenarios:
     images = [frontend_b64(p) for p in paths]
-    orig_size = 1024  # source PNGs are 1024x1024 -> frontend sets origSize=1024
-    resp = client.post("/api/analyze", json={"images": images, "camera": cam, "orig_size": orig_size})
+    if name in V13_SCENARIOS:
+        orig_size = V13_SCENARIOS[name][2]
+        gap_min = V13_SCENARIOS[name][3]
+    else:
+        orig_size = 1024  # source PNGs are 1024x1024 -> frontend sets origSize=1024
+        gap_min = None
+    payload = {"images": images, "camera": cam, "orig_size": orig_size}
+    if gap_min is not None:
+        payload["gap_min"] = gap_min
+    resp = client.post("/api/analyze", json=payload)
     assert resp.status_code == 200, (name, resp.status_code, resp.get_data(as_text=True)[:500])
     result = resp.get_json()
     grays = []
@@ -146,7 +182,7 @@ for name, cam, paths in scenarios:
     with open(os.path.join(FIX, f"{name}_python_result.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=1)
     manifest.append({
-        "name": name, "camera": cam, "orig_size": orig_size,
+        "name": name, "camera": cam, "orig_size": orig_size, "gap_min": gap_min,
         "sources": paths, "gray_files": grays,
         "python_result": f"{name}_python_result.json",
     })

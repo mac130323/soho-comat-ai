@@ -30,13 +30,55 @@
   var HARD_LO_FACTOR = 0.70;     // hard speed bound = factor * p0.5 of the 2000-2026 learned distribution
   var HARD_HI_FACTOR = 1.35;     // hard speed bound = factor * p99.5
 
-  // Fallbacks if the learned model is missing (values learned from 2000-2026 Sungrazer data, 1024-px/hr)
+  // Fallbacks if the learned model is missing (values learned from 2000-2026 Sungrazer data, 1024-px/hr).
+  // Geometry values are in the 512x512 analysis space; model.cameras overrides them when present.
+  //   cx/cy      : Sun centre (for cos_sun / r_start)
+  //   mask_cx/cy : centre of the annulus mask (same as Sun centre except HI1-A, Sun is off-frame)
+  //   qcx/qcy    : quadrant origin (image centre)
+  //   gap_min    : nominal frame gap (minutes) used for the px/h conversion
   var CAM_FALLBACK = {
-    C2: { inner: 90, outer: 360, min_cos_turn: 0.95, max_perp: 1.6,
-          speed_lo: 24.8, speed_hi: 147.6, star_speed: [5.0, 34.0], star_angle_deg: 12.5 },
-    C3: { inner: 46, outer: 270, min_cos_turn: 0.90, max_perp: 1.3,
-          speed_lo: 3.5, speed_hi: 26.7, star_speed: [1.5, 14.0], star_angle_deg: 12.5 }
+    C2: { inner: 90.0, outer: 360.0, cx: 256.0, cy: 256.0, mask_cx: 256.0, mask_cy: 256.0, qcx: 256.0, qcy: 256.0,
+          gap_min: 12.0, max_peaks: 110, min_cos_turn: 0.95, max_perp: 1.6,
+          speed_lo: 24.8, speed_hi: 147.6, star_speed: [5.0, 34.0], star_angle_deg: 12.5,
+          text_boxes: [[0, 489, 256, 512]] },
+    C3: { inner: 46.0, outer: 270.0, cx: 256.0, cy: 256.0, mask_cx: 256.0, mask_cy: 256.0, qcx: 256.0, qcy: 256.0,
+          gap_min: 12.0, max_peaks: 160, min_cos_turn: 0.90, max_perp: 1.3,
+          speed_lo: 3.5, speed_hi: 26.7, star_speed: [1.5, 14.0], star_angle_deg: 12.5,
+          text_boxes: [[0, 489, 256, 512]] },
+    CCOR1: { inner: 36.5, outer: 226.0, cx: 253.7, cy: 254.4, mask_cx: 253.7, mask_cy: 254.4, qcx: 253.7, qcy: 254.4,
+             gap_min: 15.0, max_peaks: 130, min_cos_turn: 0.93, max_perp: 1.5,
+             speed_lo: 0.95, speed_hi: 25.3, star_speed: [0.0, 2.0], star_angle_deg: 0.0,
+             text_boxes: [[0, 0, 110, 24], [395, 0, 512, 44], [0, 484, 150, 512], [440, 480, 512, 512]] },
+    CCOR2: { inner: 37.4, outer: 206.0, cx: 253.2, cy: 257.0, mask_cx: 253.2, mask_cy: 257.0, qcx: 253.2, qcy: 257.0,
+             gap_min: 15.0, max_peaks: 130, min_cos_turn: 0.93, max_perp: 1.5,
+             speed_lo: 1.25, speed_hi: 24.2, star_speed: [0.0, 2.0], star_angle_deg: 0.0,
+             text_boxes: [[0, 0, 110, 24], [395, 0, 512, 44], [0, 484, 150, 512], [440, 480, 512, 512]] },
+    COR2A: { inner: 40.0, outer: 252.0, cx: 253.8, cy: 256.4, mask_cx: 253.8, mask_cy: 256.4, qcx: 253.8, qcy: 256.4,
+             gap_min: 15.0, max_peaks: 130, min_cos_turn: 0.92, max_perp: 1.5,
+             speed_lo: 8.4, speed_hi: 56.0, star_speed: [0.0, 3.0], star_angle_deg: 0.0,
+             text_boxes: [[0, 476, 215, 512], [345, 476, 512, 512]] },
+    HI1A: { inner: 0.0, outer: 400.0, cx: 614.0, cy: 256.0, mask_cx: 256.0, mask_cy: 256.0, qcx: 256.0, qcy: 256.0,
+            gap_min: 40.0, max_peaks: 150, min_cos_turn: 0.88, max_perp: 1.8,
+            speed_lo: 3.4, speed_hi: 22.5, star_speed: [1.0, 6.0], star_angle_deg: 0.0,
+            text_boxes: [[0, 476, 250, 512], [345, 476, 512, 512]] }
   };
+
+  var CAM_ALIASES = {
+    C2: 'C2', C3: 'C3', CCOR1: 'CCOR1', CCOR2: 'CCOR2', COR2A: 'COR2A', COR2: 'COR2A', HI1A: 'HI1A', HI1: 'HI1A',
+    H1A: 'HI1A', H1: 'HI1A', LASCOC2: 'C2', LASCOSC3: 'C3', CCOR: 'CCOR1', COR2B: 'COR2B', HI1B: 'HI1B'
+  };
+  var CAM_PROFILE_KEYS = ['inner', 'outer', 'cx', 'cy', 'mask_cx', 'mask_cy', 'qcx', 'qcy', 'gap_min', 'max_peaks',
+    'min_cos_turn', 'max_perp', 'star_angle_deg', 'speed_lo', 'speed_hi', 'star_speed', 'text_boxes'];
+
+  // Map Sungrazer / UI camera spellings (CCOR-1, COR2-A, HI1-A, ...) to a canonical camera key.
+  function normalizeCamera(cam) {
+    var s = String(cam === undefined || cam === null ? 'C2' : cam).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    if (Object.prototype.hasOwnProperty.call(CAM_ALIASES, s)) return CAM_ALIASES[s];
+    if (s.indexOf('CCOR') === 0) return s.slice(-1) === '1' ? 'CCOR1' : 'CCOR2';
+    if (s.indexOf('COR2') === 0) return (s.slice(-1) === 'A' || s === 'COR2') ? 'COR2A' : 'COR2B';
+    if (s.indexOf('HI1') === 0 || s === 'H1A') return s.slice(-1) === 'B' ? 'HI1B' : 'HI1A';
+    return 'C2';
+  }
 
   var W = 512, H = 512, NPIX = W * H;
 
@@ -44,18 +86,13 @@
   // Small numeric helpers (match Python/numpy semantics)
   // ------------------------------------------------------------------------
 
-  // Python-style round(): banker's rounding (round half to even) at nd decimals.
+  // Python-style round(x, nd): round the exact binary double to the nearest nd-decimal value
+  // (toFixed rounds by the exact double value, matching Python's round for non-tie values;
+  //  Python's ties-to-even case practically never happens for the scaled values used here).
   function pyRound(x, nd) {
     nd = nd || 0;
     if (!isFinite(x)) return x;
-    var f = Math.pow(10, nd);
-    var y = x * f;
-    var fl = Math.floor(y);
-    var frac = y - fl;
-    var r;
-    if (Math.abs(frac - 0.5) < 1e-9) r = (fl % 2 === 0) ? fl : fl + 1;
-    else r = Math.round(y);
-    return r / f;
+    return Number(x.toFixed(nd));
   }
   function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
   function medianOf(arr) {
@@ -90,6 +127,11 @@
       distinct_comets: (meta.distinct_comets !== undefined) ? meta.distinct_comets : parseInt(model.learned_count || 0, 10),
       years_covered: meta.years_covered || '',
       by_camera: meta.by_camera || {},
+      by_camera_total: meta.learned_by_camera_total || meta.by_camera || {},
+      camera_years: meta.camera_years || {},
+      cameras_supported: meta.cameras_supported || Object.keys(CAM_FALLBACK),
+      stereo_confirmations: meta.stereo_confirmations || {},
+      learned_count_total: (meta.learned_count_total !== undefined) ? meta.learned_count_total : parseInt(model.learned_count || 0, 10),
       by_group: meta.by_group || {},
       reports_scanned: meta.reports_scanned || 0,
       xy_files_downloaded: meta.xy_files_downloaded || 0,
@@ -105,13 +147,34 @@
     };
   }
 
-  function camCfg(camera, model) {
+  function camCfg(camera, model, gapMin) {
     var fb = CAM_FALLBACK[camera] || CAM_FALLBACK.C2;
-    var cfg = {
-      inner: fb.inner, outer: fb.outer, min_cos_turn: fb.min_cos_turn, max_perp: fb.max_perp,
-      speed_lo: fb.speed_lo, speed_hi: fb.speed_hi, star_speed: fb.star_speed.slice(),
-      star_angle_deg: fb.star_angle_deg
-    };
+    var cfg = {};
+    for (var k in fb) {
+      if (!Object.prototype.hasOwnProperty.call(fb, k)) continue;
+      var v = fb[k];
+      if (Array.isArray(v)) {
+        cfg[k] = v.map(function (x) { return Array.isArray(x) ? x.slice() : x; });
+      } else {
+        cfg[k] = v;
+      }
+    }
+    var prof = (((model || {}).cameras || {})[camera]) || {};
+    for (var i = 0; i < CAM_PROFILE_KEYS.length; i++) {
+      var pk = CAM_PROFILE_KEYS[i];
+      if (Object.prototype.hasOwnProperty.call(prof, pk)) {
+        var pv = prof[pk];
+        if (Array.isArray(pv)) {
+          cfg[pk] = pv.map(function (x) { return Array.isArray(x) ? x.slice() : x; });
+        } else {
+          cfg[pk] = pv;
+        }
+      }
+    }
+    var floatKeys = ['cx', 'cy', 'mask_cx', 'mask_cy', 'qcx', 'qcy', 'inner', 'outer', 'gap_min', 'min_cos_turn',
+      'max_perp', 'star_angle_deg', 'speed_lo', 'speed_hi'];
+    for (i = 0; i < floatKeys.length; i++) cfg[floatKeys[i]] = parseFloat(cfg[floatKeys[i]]);
+    cfg.max_peaks = parseInt(cfg.max_peaks, 10);
     var ov = (((model || {}).overall_stats || {})[camera] || {}).speed_px_hr || null;
     if (ov) {
       try {
@@ -123,8 +186,12 @@
     if (sd.speed_px_hr_range) {
       cfg.star_speed = [parseFloat(sd.speed_px_hr_range[0]), parseFloat(sd.speed_px_hr_range[1])];
     }
+    if (gapMin !== undefined && gapMin !== null && gapMin !== '') {
+      var g = parseFloat(gapMin);
+      if (isFinite(g) && g >= 1.0) cfg.gap_min = pyRound(g, 3);
+    }
     // step bounds in 512 analysis space: speed_hr = step_512 * 2 * (60 / gap)
-    var conv = 2.0 * (60.0 / ASSUMED_FRAME_GAP_MIN);
+    var conv = 2.0 * (60.0 / cfg.gap_min);
     cfg.min_step = Math.max(0.15, cfg.speed_lo / conv);
     cfg.max_step = cfg.speed_hi / conv;
     return cfg;
@@ -450,17 +517,18 @@
 
   /**
    * @param {Array<Float32Array|number[]>} frames  three 512x512 grayscale frames (0..255)
-   * @param {string} camera  "C2" | "C3"
-   * @param {number} orig_size  original image size (512 or 1024)
+   * @param {string} camera  "C2" | "C3" | "CCOR1" | "CCOR2" | "COR2A" | "HI1A" (aliases accepted)
+   * @param {number} orig_size  original image size (512 or 1024 or the frame width, e.g. 1204)
    * @param {object} model  parsed comet_model.json (or null)
+   * @param {number} [gap_min]  actual frame gap in minutes from the file timestamps (overrides the camera's nominal gap)
    * @returns {object} same shape as the Python /api/analyze JSON response
    */
-  function analyzeFrames(frames, camera, orig_size, model) {
+  function analyzeFrames(frames, camera, orig_size, model, gap_min) {
     if (!frames || frames.length !== 3) throw new Error('사진을 정확히 3장 올려주세요.');
-    if (camera !== 'C2' && camera !== 'C3') camera = 'C2';
+    camera = normalizeCamera(camera);
     orig_size = parseInt(orig_size || 1024, 10) || 1024;
 
-    var cfg = camCfg(camera, model);
+    var cfg = camCfg(camera, model, gap_min);
     var mm = ((model || {}).patch_stats || {}).morph_model || {};
     var learned = model ? parseInt(model.learned_count || 0, 10) : 0;
 
@@ -470,7 +538,10 @@
       imgs.push(frames[f]);
     }
 
-    var h = H, w = W, cx = w / 2.0, cy = h / 2.0;
+    var h = H, w = W;
+    var cx = cfg.cx, cy = cfg.cy;               // Sun centre (cos_sun / r_start)
+    var mcx = cfg.mask_cx, mcy = cfg.mask_cy;   // annulus mask centre
+    var qcx = cfg.qcx, qcy = cfg.qcy;           // quadrant origin
 
     // Temporal median background of the 3 frames (median of 3 = sum - min - max)
     var bg = new Float32Array(NPIX);
@@ -484,21 +555,26 @@
       }
     })();
 
-    // Coronagraph occulter & field-of-view mask (512x512 scale)
+    // Coronagraph occulter & field-of-view mask (512x512 scale) + per-camera text/logo boxes
     var inner_r = cfg.inner, outer_r = cfg.outer;
     var mask = new Uint8Array(NPIX);
     var dist = new Float32Array(NPIX);
     for (var y = 0; y < h; y++) {
-      var dy = y - cy;
+      var dy = y - mcy;
       var yBase = y * w;
-      var stampRow = (y > h - 24); // timestamp stamp (bottom-left): yy > h-24 and xx < w*0.5
       for (var x = 0; x < w; x++) {
-        var dx = x - cx;
+        var dx = x - mcx;
         var d = Math.sqrt(dx * dx + dy * dy);
         dist[yBase + x] = d;
-        var m = (d > inner_r && d < outer_r);
-        if (stampRow && x < w * 0.5) m = false;
-        mask[yBase + x] = m ? 1 : 0;
+        mask[yBase + x] = (d > inner_r && d < outer_r) ? 1 : 0;
+      }
+    }
+    var boxes = cfg.text_boxes || [];
+    for (var bi = 0; bi < boxes.length; bi++) {
+      var bx0 = boxes[bi][0], by0 = boxes[bi][1], bx1 = boxes[bi][2], by1 = boxes[bi][3];
+      for (var byy = by0; byy < by1; byy++) {
+        if (byy < 0 || byy >= h) continue;
+        for (var bxx = Math.max(0, bx0); bxx < Math.min(w, bx1); bxx++) mask[byy * w + bxx] = 0;
       }
     }
 
@@ -535,7 +611,7 @@
     // Peak extraction per frame
     var peaks_per_frame = [];
     var thresholds = [];
-    var max_peaks = MAX_PEAKS[camera] || 120;
+    var max_peaks = cfg.max_peaks;
     for (idx = 0; idx < 3; idx++) {
       var sharpIdx = sharp_maps[idx];
       var sm = smooth3(sharpIdx);
@@ -656,9 +732,9 @@
 
       var step_avg = (s1 + l2) / 2.0;
       var step_2x = step_avg * 2.0;
-      var speed_hr = step_2x * (60.0 / ASSUMED_FRAME_GAP_MIN);
+      var speed_hr = step_2x * (60.0 / cfg.gap_min);
       var r_start_2x = r_norm * 2.0;
-      var quadrant = (y0 < cy ? 'N' : 'S') + (x0 < cx ? 'W' : 'E');
+      var quadrant = (y0 < qcy ? 'N' : 'S') + (x0 < qcx ? 'W' : 'E');
 
       var sp = speedPlausibility(camera, speed_hr, model);
       var speed_plaus = sp[0], speed_ok = sp[1];
@@ -666,7 +742,7 @@
 
       // background star drift: stars move +X (right) nearly horizontally in LASCO
       var angle_deg = Math.atan2(tdy, tdx) * 180.0 / Math.PI;
-      var is_star_drift = !!(tdx > 0 && Math.abs(angle_deg) <= cfg.star_angle_deg);
+      var is_star_drift = !!(cfg.star_angle_deg > 0 && tdx > 0 && Math.abs(angle_deg) <= cfg.star_angle_deg);
 
       var mxv = Math.max(v0, v1, v2), mnv = Math.min(v0, v1, v2);
       var b_ratio = mnv / (mxv + 1e-6);
@@ -800,9 +876,16 @@
     }
 
     var reports_checked = ((model || {}).comets || []).length;
+    var known_reports_for_camera = 0;
+    var modelComets = (model || {}).comets || [];
+    for (var kci = 0; kci < modelComets.length; kci++) {
+      var kcc = modelComets[kci];
+      if (!kcc.camera || normalizeCamera(kcc.camera) === camera) known_reports_for_camera++;
+    }
 
     return {
       ok: true,
+      camera: camera,
       candidates: confident,
       weak_candidates: weak_out,
       weak_count: weak_count,
@@ -810,17 +893,24 @@
       candidate_cutoff: CANDIDATE_MIN_SCORE,
       bg_stars: bg_stars.slice(0, 4),
       reports_checked: reports_checked,
+      known_reports_for_camera: known_reports_for_camera,
       learned_count: learned,
       model_info: modelInfo(model),
       peak_thresholds: thresholds,
-      frame_gap_assumed_min: ASSUMED_FRAME_GAP_MIN,
+      frame_gap_assumed_min: cfg.gap_min,
       camera_config: {
         min_step: pyRound(MIN_STEP, 2),
         max_step: pyRound(MAX_STEP, 2),
         min_cos_turn: MIN_COS_TURN,
         max_perp: MAX_PERP,
         speed_lo: cfg.speed_lo,
-        speed_hi: cfg.speed_hi
+        speed_hi: cfg.speed_hi,
+        gap_min: cfg.gap_min,
+        inner: cfg.inner,
+        outer: cfg.outer,
+        cx: cfg.cx,
+        cy: cfg.cy,
+        max_peaks: cfg.max_peaks
       }
     };
   }
@@ -922,6 +1012,8 @@
     HARD_HI_FACTOR: HARD_HI_FACTOR,
     CAM_FALLBACK: CAM_FALLBACK,
     modelInfo: modelInfo,
+    normalizeCamera: normalizeCamera,
+    CAM_ALIASES: CAM_ALIASES,
     camCfg: camCfg,
     patchFeats2: patchFeats2,
     morphCometLikeness: morphCometLikeness,

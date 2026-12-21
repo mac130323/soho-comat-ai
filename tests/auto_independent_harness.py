@@ -93,14 +93,14 @@ function makeEl(tag, id) {
   return el;
 }
 
-const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','autoLineC2','autoLineC3','wakeLine','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn'];
+const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','autoLineC2','autoLineC3','wakeLine','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
 const els = {};
 function reg(id, tag) { const e = makeEl(tag || 'div', id); els[id] = e; return e; }
 ids.forEach((id) => {
-  if (id === 'blinkCanvas' || id === 'autoCanvasC2' || id === 'autoCanvasC3') reg(id, 'canvas');
+  if (id === 'blinkCanvas' || id === 'autoCanvasC2' || id === 'autoCanvasC3' || id === 'autoCanvasCCOR1' || id === 'autoCanvasCCOR2' || id === 'autoCanvasCOR2A' || id === 'autoCanvasHI1A') reg(id, 'canvas');
   else reg(id, 'div');
 });
-['frameSelect', 'autoFrameSelectC2', 'autoFrameSelectC3'].forEach((id) => {
+['frameSelect', 'autoFrameSelectC2', 'autoFrameSelectC3', 'autoFrameSelectCCOR1', 'autoFrameSelectCCOR2', 'autoFrameSelectCOR2A', 'autoFrameSelectHI1A'].forEach((id) => {
   for (let f = 0; f < 3; f++) {
     const b = makeEl('button');
     b.className = 'seg-btn' + (f === 0 ? ' active' : '');
@@ -108,7 +108,7 @@ ids.forEach((id) => {
     els[id].appendChild(b);
   }
 });
-['C2', 'C3'].forEach((cam) => {
+['C2', 'C3', 'CCOR1', 'CCOR2', 'COR2A', 'HI1A'].forEach((cam) => {
   const b = makeEl('button');
   b.className = 'seg-btn' + (cam === 'C2' ? ' active' : '');
   b.dataset.cam = cam;
@@ -117,6 +117,10 @@ ids.forEach((id) => {
 els.autoWarning.hidden = true;
 els.autoViewerC2.hidden = true;
 els.autoViewerC3.hidden = true;
+els.autoViewerCCOR1.hidden = true;
+els.autoViewerCCOR2.hidden = true;
+els.autoViewerCOR2A.hidden = true;
+els.autoViewerHI1A.hidden = true;
 
 globalThis.__els = els;
 globalThis.__log = log;
@@ -141,17 +145,22 @@ globalThis.clearTimeout = () => {};
 globalThis.setInterval = () => ++__timerId;
 globalThis.clearInterval = () => {};
 globalThis.AbortController = class { constructor() { this.signal = {}; } abort() {} };
-globalThis.URL = { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} };
+globalThis.URL = { createObjectURL: (b) => 'blob:mock:' + ((b && b._w) || 1024), revokeObjectURL: () => {} };
 globalThis.Image = class {
   constructor() { this.width = 1024; this.height = 1024; this.onload = null; this.onerror = null; }
-  set src(v) { this._src = v; Promise.resolve().then(() => { if (this.onload) this.onload(); }); }
+  set src(v) {
+    this._src = v;
+    if (String(v).indexOf(':1204') >= 0) { this.width = 1204; this.height = 1205; }
+    else { this.width = 1024; this.height = 1024; }
+    Promise.resolve().then(() => { if (this.onload) this.onload(); });
+  }
   get src() { return this._src; }
 };
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
 
 function textRes(text) { return { ok: true, status: 200, text: async () => text, json: async () => ({}), blob: async () => ({ size: 0, type: '' }) }; }
 function jsonRes(obj) { return { ok: true, status: 200, json: async () => obj, text: async () => JSON.stringify(obj), blob: async () => ({ size: 0, type: '' }) }; }
-function blobRes() { return { ok: true, status: 200, blob: async () => ({ size: 5000, type: 'image/jpeg' }), text: async () => '', json: async () => ({}) }; }
+function blobRes(w) { return { ok: true, status: 200, blob: async () => ({ size: 5000, type: 'image/jpeg', _w: w || 1024 }), text: async () => '', json: async () => ({}) }; }
 globalThis.fetch = function (url) {
   url = String(url);
   if (url.endsWith('comet_model.json')) return Promise.resolve(jsonRes({ learned_count: 4409 }));
@@ -162,6 +171,41 @@ globalThis.fetch = function (url) {
     }
     if (url.endsWith('.jpg')) return Promise.resolve(blobRes());
   }
+  // v13: NOAA SWPC CCOR-1 / CCOR-2 jpegs.json + jpeg binaries (direct CORS)
+  if (url.indexOf('services.swpc.noaa.gov/products/ccor1/jpegs.json') >= 0) {
+    return Promise.resolve(jsonRes([
+      { url: '/products/ccor1/jpegs/20261221_0215_ccor1_1024by960.jpg', time_tag: '2026-12-21T02:15:00Z' },
+      { url: '/products/ccor1/jpegs/20261221_0230_ccor1_1024by960.jpg', time_tag: '2026-12-21T02:30:00Z' },
+      { url: '/products/ccor1/jpegs/20261221_0245_ccor1_1024by960.jpg', time_tag: '2026-12-21T02:45:00Z' },
+      { url: '/products/ccor1/jpegs/20261221_0300_ccor1_1024by960.jpg', time_tag: '2026-12-21T03:00:00Z' },
+    ]));
+  }
+  if (url.indexOf('services.swpc.noaa.gov/products/ccor2/jpegs.json') >= 0) {
+    return Promise.resolve(jsonRes([
+      { url: '/products/ccor2/jpegs/20261221_0215_ccor2_1024by960.jpg', time_tag: '2026-12-21T02:15:00Z' },
+      { url: '/products/ccor2/jpegs/20261221_0230_ccor2_1024by960.jpg', time_tag: '2026-12-21T02:30:00Z' },
+      { url: '/products/ccor2/jpegs/20261221_0245_ccor2_1024by960.jpg', time_tag: '2026-12-21T02:45:00Z' },
+    ]));
+  }
+  if (url.indexOf('services.swpc.noaa.gov/products/ccor') >= 0 && url.indexOf('_1024by960.jpg') >= 0) {
+    return Promise.resolve(blobRes(1204));
+  }
+  // v13: NRL SECCHI STEREO-A listings through r.jina.ai + 1024 PNG through images.weserv.nl
+  if (url.indexOf('secchi.nrl.navy.mil/png/a/cor2/2026/') >= 0 && url.indexOf('/1024/') < 0) {
+    return Promise.resolve(textRes('20260101/ 20261217/ 20261218/'));
+  }
+  if (url.indexOf('secchi.nrl.navy.mil/png/a/hi/2026/') >= 0 && url.indexOf('/1024/') < 0) {
+    return Promise.resolve(textRes('20260101/ 20261217/ 20261218/'));
+  }
+  if (url.indexOf('secchi.nrl.navy.mil/png/a/cor2/2026/20261218/1024/') >= 0) {
+    return Promise.resolve(textRes('20261218_232330_dbc2A.png 20261218_233830_dbc2A.png 20261218_235330_dbc2A.png'));
+  }
+  if (url.indexOf('secchi.nrl.navy.mil/png/a/hi/2026/20261218/1024/') >= 0) {
+    return Promise.resolve(textRes('20261218_220831_tbh1A.png 20261218_224831_tbh1A.png 20261218_232831_tbh1A.png'));
+  }
+  if (url.indexOf('dbc2A.png') >= 0 || url.indexOf('tbh1A.png') >= 0) {
+    return Promise.resolve({ ok: true, status: 200, blob: async () => ({ size: 800000, type: 'image/png', _w: 1024 }), text: async () => '', json: async () => ({}) });
+  }
   return Promise.resolve({ ok: false, status: 404, text: async () => '', json: async () => ({}), blob: async () => ({ size: 0, type: '' }) });
 };
 
@@ -169,13 +213,16 @@ globalThis.__engineCalls = [];
 globalThis.__manualNext = false;
 globalThis.SohoCometEngine = {
   modelInfo: () => ({ years_covered: '2000~2026', distinct_comets: 100 }),
-  analyzeFrames(frames, cam, origSize, model) {
-    __engineCalls.push({ cam: cam, origSize: origSize, manual: __manualNext });
+  analyzeFrames(frames, cam, origSize, model, gapMin) {
+    __engineCalls.push({ cam: cam, origSize: origSize, gapMin: gapMin, manual: __manualNext });
     const manual = __manualNext;
     __manualNext = false;
-    const score = manual ? 77.7 : (cam === 'C2' ? 91.1 : 88.8);
-    const grp = manual ? 'MANUAL-ONLY' : (cam === 'C2' ? 'Kreutz-C2' : 'Meyer-C3');
+    const scoreMap = { C2: 91.1, C3: 88.8, CCOR1: 92.2, CCOR2: 87.7, COR2A: 85.5, HI1A: 84.4 };
+    const grpMap = { C2: 'Kreutz-C2', C3: 'Meyer-C3', CCOR1: 'Kreutz-CCOR1', CCOR2: 'Kreutz-CCOR2', COR2A: 'Kreutz-COR2A', HI1A: 'Kreutz-HI1A' };
+    const score = manual ? 77.7 : (scoreMap[cam] || 80.0);
+    const grp = manual ? 'MANUAL-ONLY' : (grpMap[cam] || 'Group-x');
     return {
+      camera: cam,
       candidates: [{
         score: score, cos_sun: 0.95, step_px: 10, speed_px_hr: 50, speed_plausibility: 1,
         pts_512: [[10, 10], [20, 20], [30, 30]],
@@ -187,6 +234,7 @@ globalThis.SohoCometEngine = {
       bg_stars: [{ pts_512: [[1, 1], [2, 2], [3, 3]] }, { pts_512: [[4, 4], [5, 5], [6, 6]] }],
       weak_candidates: [{ score: 55.5, speed_px_hr: 40, cos_sun: 0.8, predicted_group: 'weak-' + cam, pts_1024: [[1, 2], [3, 4], [5, 6]] }],
       weak_count: 1, rejected_speed_count: 3, candidate_cutoff: 70, reports_checked: 80,
+      known_reports_for_camera: (cam === 'C2' || cam === 'C3') ? 40 : 0,
       learned_count: 4409, model_info: { years_covered: '2000~2026' },
     };
   },
@@ -286,6 +334,37 @@ EPILOGUE = r"""
   // 8. warning goes away when one switch is OFF
   setToggle('autoC3', false);
   check('warning hides when only one is ON', E.autoWarning.hidden === true);
+
+  // 9. v13: CCOR-1 / CCOR-2 (NOAA SWPC) and STEREO-A COR2 / HI1 (SECCHI) auto modes
+  check('camera selector offers 6 cameras', E.camGroup.querySelectorAll('.seg-btn').length === 6, String(E.camGroup.querySelectorAll('.seg-btn').length));
+  setToggle('autoCCOR1', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineCCOR1.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('CCOR1 auto finished', E.autoLineCCOR1.textContent.indexOf('분석 완료') >= 0, E.autoLineCCOR1.textContent);
+  const af1 = E.autoFilesCCOR1.innerHTML;
+  check('CCOR1 panel lists its 3 SWPC files/times', af1.indexOf('20261221_0300_ccor1_1024by960.jpg') >= 0 && af1.indexOf('03:00 UTC') >= 0 && af1.indexOf('12:00 KST') >= 0, af1);
+  check('CCOR1 candidate rendered in its own panel only', E.autoCandListCCOR1.innerHTML.indexOf('92.2') >= 0 && E.autoCandListCCOR1.innerHTML.indexOf('87.7') < 0 && E.autoCandListCCOR1.innerHTML.indexOf('Kreutz-CCOR1') >= 0);
+  check('CCOR1 coordinates in 1204x1205 native JPEG space', E.autoCandListCCOR1.innerHTML.indexOf('[CCOR1 1204×1205') >= 0, E.autoCandListCCOR1.innerHTML.slice(0, 200));
+  check('CCOR1 shows non-LASCO known-match note', E.autoCandListCCOR1.innerHTML.indexOf('대조 대상이 아니에요') >= 0);
+  const ccall1 = __engineCalls.filter((c) => c.cam === 'CCOR1')[0];
+  check('CCOR1 engine call uses 1204 orig and 15-min gap', !!ccall1 && ccall1.origSize === 1204 && ccall1.gapMin === 15, JSON.stringify(ccall1));
+  setToggle('autoCCOR2', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineCCOR2.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('CCOR2 auto finished', E.autoLineCCOR2.textContent.indexOf('분석 완료') >= 0, E.autoLineCCOR2.textContent);
+  check('CCOR2 panel lists its SWPC file and score 87.7', E.autoFilesCCOR2.innerHTML.indexOf('20261221_0245_ccor2_1024by960.jpg') >= 0 && E.autoCandListCCOR2.innerHTML.indexOf('87.7') >= 0 && E.autoCandListCCOR2.innerHTML.indexOf('92.2') < 0);
+  check('2+ cameras ON shows the warning banner', E.autoWarning.hidden === false);
+  setToggle('autoCOR2A', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineCOR2A.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('COR2A auto finished', E.autoLineCOR2A.textContent.indexOf('분석 완료') >= 0, E.autoLineCOR2A.textContent);
+  check('COR2A panel lists its SECCHI files and score 85.5', E.autoFilesCOR2A.innerHTML.indexOf('20261218_235330_dbc2A.png') >= 0 && E.autoCandListCOR2A.innerHTML.indexOf('85.5') >= 0);
+  const ccallCor2 = __engineCalls.filter((c) => c.cam === 'COR2A')[0];
+  check('COR2A engine call uses 1024 orig and 15-min gap', !!ccallCor2 && ccallCor2.origSize === 1024 && ccallCor2.gapMin === 15, JSON.stringify(ccallCor2));
+  setToggle('autoHI1A', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineHI1A.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('HI1A auto finished', E.autoLineHI1A.textContent.indexOf('분석 완료') >= 0, E.autoLineHI1A.textContent);
+  check('HI1A panel lists its SECCHI files and score 84.4', E.autoFilesHI1A.innerHTML.indexOf('20261218_232831_tbh1A.png') >= 0 && E.autoCandListHI1A.innerHTML.indexOf('84.4') >= 0);
+  const ccallHi1 = __engineCalls.filter((c) => c.cam === 'HI1A')[0];
+  check('HI1A engine call uses 1024 orig and 40-min gap', !!ccallHi1 && ccallHi1.origSize === 1024 && ccallHi1.gapMin === 40, JSON.stringify(ccallHi1));
+  check('C2/C3 panels untouched by the new cameras', E.autoCandListC2.innerHTML === c2 && E.autoCandListC3.innerHTML === c3 && E.autoFilesC2.innerHTML === f2 && E.autoFilesC3.innerHTML === f3);
 
   globalThis.__results = results;
   if (results.some((r) => r.indexOf('FAIL') === 0)) throw new Error('auto independent smoke test failed');

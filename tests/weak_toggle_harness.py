@@ -105,14 +105,14 @@ function makeEl(tag, id) {
   return el;
 }
 
-const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','discoverySoundToggle','testChimeBtn','autoLineC2','autoLineC3','wakeLine','chimeLine','discoveryBanner','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn'];
+const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','learnedDetail','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','discoverySoundToggle','testChimeBtn','autoLineC2','autoLineC3','wakeLine','chimeLine','discoveryBanner','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
 const els = {};
 function reg(id, tag) { const e = makeEl(tag || 'div', id); els[id] = e; return e; }
 ids.forEach((id) => {
-  if (id === 'blinkCanvas' || id === 'autoCanvasC2' || id === 'autoCanvasC3') reg(id, 'canvas');
+  if (id === 'blinkCanvas' || id === 'autoCanvasC2' || id === 'autoCanvasC3' || id === 'autoCanvasCCOR1' || id === 'autoCanvasCCOR2' || id === 'autoCanvasCOR2A' || id === 'autoCanvasHI1A') reg(id, 'canvas');
   else reg(id, 'div');
 });
-['frameSelect', 'autoFrameSelectC2', 'autoFrameSelectC3'].forEach((id) => {
+['frameSelect', 'autoFrameSelectC2', 'autoFrameSelectC3', 'autoFrameSelectCCOR1', 'autoFrameSelectCCOR2', 'autoFrameSelectCOR2A', 'autoFrameSelectHI1A'].forEach((id) => {
   for (let f = 0; f < 3; f++) {
     const b = makeEl('button');
     b.className = 'seg-btn' + (f === 0 ? ' active' : '');
@@ -120,7 +120,7 @@ ids.forEach((id) => {
     els[id].appendChild(b);
   }
 });
-['C2', 'C3'].forEach((cam) => {
+['C2', 'C3', 'CCOR1', 'CCOR2', 'COR2A', 'HI1A'].forEach((cam) => {
   const b = makeEl('button');
   b.className = 'seg-btn' + (cam === 'C2' ? ' active' : '');
   b.dataset.cam = cam;
@@ -131,6 +131,10 @@ els.discoveryBanner.hidden = true;
 els.discoverySoundToggle.checked = true;
 els.autoViewerC2.hidden = true;
 els.autoViewerC3.hidden = true;
+els.autoViewerCCOR1.hidden = true;
+els.autoViewerCCOR2.hidden = true;
+els.autoViewerCOR2A.hidden = true;
+els.autoViewerHI1A.hidden = true;
 
 globalThis.__els = els;
 globalThis.__log = log;

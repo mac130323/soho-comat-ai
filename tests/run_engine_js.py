@@ -84,10 +84,12 @@ for item in manifest:
     cam = item["camera"]
     orig = item["orig_size"]
     gf = [os.path.join(FIX, f) for f in item["gray_files"]]
+    gap = item.get("gap_min")
+    gap_js = ("%r" % float(gap)) if gap is not None else "undefined"
     js_code = (
         "var fr=[b64ToF32(read_b64('%s')),b64ToF32(read_b64('%s')),b64ToF32(read_b64('%s'))];"
-        "JSON.stringify(SohoCometEngine.analyzeFrames(fr,'%s',%d,MODEL))"
-    ) % (gf[0], gf[1], gf[2], cam, orig)
+        "JSON.stringify(SohoCometEngine.analyzeFrames(fr,'%s',%d,MODEL,%s))"
+    ) % (gf[0], gf[1], gf[2], cam, orig, gap_js)
     js_res = json.loads(ctx.eval(js_code))
     py_res = json.load(open(os.path.join(FIX, item["python_result"]), encoding="utf-8"))
     diffs = compare(py_res, js_res)
@@ -142,8 +144,16 @@ all_ok = all_ok and ok
 
 # speed plausibility boundary checks against Python over a sweep
 speed_tests = []
-for cam in ("C2", "C3"):
-    for sp in [0.5, 1, 3.4, 3.5, 3.6, 5, 7.1, 12.6, 16.2, 19.8, 24.7, 24.78, 26.73, 26.8, 35.4, 40.1, 57.8, 91.3, 109.3, 147.56, 147.6, 200]:
+speed_sweeps = {
+    "C2": [0.5, 1, 3.4, 3.5, 3.6, 5, 7.1, 12.6, 16.2, 19.8, 24.7, 24.78, 26.73, 26.8, 35.4, 40.1, 57.8, 91.3, 109.3, 147.56, 147.6, 200],
+    "C3": [0.5, 1, 3.4, 3.5, 3.6, 5, 7.1, 12.6, 16.2, 19.8, 24.7, 24.78, 26.73, 26.8, 35.4, 40.1, 57.8, 91.3, 109.3, 147.56, 147.6, 200],
+    "CCOR1": [0.3, 0.95, 1.0, 1.36, 4.0, 10.3, 15.2, 18.7, 25.26, 26.0, 60.0],
+    "CCOR2": [0.5, 1.25, 1.79, 5.2, 10.8, 15.8, 17.95, 24.23, 25.0, 40.0],
+    "COR2A": [3.0, 8.42, 10.0, 22.9, 36.0, 43.1, 56.03, 60.0],
+    "HI1A": [1.0, 3.38, 5.0, 9.25, 14.6, 17.5, 22.49, 25.0],
+}
+for cam in ("C2", "C3", "CCOR1", "CCOR2", "COR2A", "HI1A"):
+    for sp in speed_sweeps[cam]:
         py_sp = soho_app._speed_plausibility(cam, sp, model)
         js_sp = json.loads(ctx.eval(
             "JSON.stringify(SohoCometEngine.speedPlausibility('%s', %r, MODEL))" % (cam, sp)))

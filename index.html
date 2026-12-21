@@ -727,14 +727,34 @@
       line-height: 1.5;
       padding: 2px 6px 0;
     }
+    /* v13: multi-camera selector, panels and folder links */
+    #camGroup { flex-wrap: wrap; }
+    #camGroup .seg-btn { padding: 0 9px; font-size: 11.5px; }
+    .seg-btn.active.ccor { background: #818cf8; color: #060911; }
+    .seg-btn.active.st { background: #34d399; color: #060911; }
+    .auto-result-panel.ccor1 { border-color: rgba(129, 140, 248, 0.45); }
+    .auto-result-panel.ccor2 { border-color: rgba(52, 211, 153, 0.45); }
+    .auto-result-panel.cor2a { border-color: rgba(56, 189, 248, 0.45); }
+    .auto-result-panel.hi1a { border-color: rgba(250, 204, 21, 0.45); }
+    .auto-result-panel.ccor1 .sec-title { color: #a5b4fc; }
+    .auto-result-panel.ccor2 .sec-title { color: #6ee7b7; }
+    .auto-result-panel.cor2a .sec-title { color: #7dd3fc; }
+    .auto-result-panel.hi1a .sec-title { color: #fde68a; }
+    .auto-folder-link { text-align: right; }
+    .auto-folder-link a { font-size: 11px; color: #7dd3fc; text-decoration: none; font-weight: 700; }
+    .auto-toggles { gap: 14px; }
+    @media (max-width: 420px) {
+      #camGroup .seg-btn { padding: 0 8px; font-size: 11px; }
+      .auto-toggles { gap: 10px; }
+    }
   </style>
 </head>
 <body>
   <main class="app">
     <header class="header">
       <div class="title-wrap">
-        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v12</span></h1>
-        <div class="sub-txt">연속 3장 분석(약 12분 간격 기준) · 1024 좌표 추출 · 기등록 혜성 자동 대조</div>
+        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v13</span></h1>
+        <div class="sub-txt">6개 카메라 연속 3장 분석 (LASCO C2·C3 · CCOR-1·2 · STEREO-A COR2·HI1) · 1024 좌표 추출 · 기등록 혜성 대조</div>
         <div class="learned-pill" id="learnedBadge">🧠 실제 혜성 학습 정보 불러오는 중...</div>
         <div class="learned-detail" id="learnedDetail"></div>
       </div>
@@ -747,6 +767,10 @@
         <div class="seg-group" id="camGroup">
           <button class="seg-btn active" data-cam="C2" type="button">LASCO C2</button>
           <button class="seg-btn c3" data-cam="C3" type="button">LASCO C3</button>
+          <button class="seg-btn ccor" data-cam="CCOR1" type="button">GOES CCOR-1</button>
+          <button class="seg-btn ccor" data-cam="CCOR2" type="button">SOLAR-1 CCOR-2</button>
+          <button class="seg-btn st" data-cam="COR2A" type="button">STEREO-A COR2</button>
+          <button class="seg-btn st" data-cam="HI1A" type="button">STEREO-A HI1</button>
         </div>
       </div>
 
@@ -769,9 +793,9 @@
       </div>
 
       <div class="auto-panel">
-        <div class="auto-warning" id="autoWarning" hidden>⚡ C2·C3 동시 자동 감시 중 — 네트워크 사용량이 늘어나지만 C2와 C3 결과는 아래에 각각 따로 표시돼요!</div>
+        <div class="auto-warning" id="autoWarning" hidden>⚡ 여러 카메라 동시 자동 감시 중 — 네트워크 사용량이 늘어나지만 카메라별 결과는 아래에 각각 따로 표시돼요!</div>
         <div class="discovery-banner" id="discoveryBanner" hidden></div>
-        <div class="auto-title">🤖 자동모드 · NASA 최신 3장 자동 불러오기·분석 (15초마다 새 사진 확인)</div>
+        <div class="auto-title">🤖 자동모드 · 6개 카메라 최신 3장 자동 불러오기·분석 (15초마다 새 사진 확인)</div>
         <div class="auto-toggles">
           <label class="switch-label">
             <span class="switch"><input type="checkbox" id="autoC2" /><span class="slider-track"></span></span>
@@ -780,6 +804,22 @@
           <label class="switch-label">
             <span class="switch"><input type="checkbox" id="autoC3" /><span class="slider-track"></span></span>
             <span>C3 자동모드</span>
+          </label>
+          <label class="switch-label">
+            <span class="switch"><input type="checkbox" id="autoCCOR1" /><span class="slider-track"></span></span>
+            <span>CCOR-1 자동모드</span>
+          </label>
+          <label class="switch-label">
+            <span class="switch"><input type="checkbox" id="autoCCOR2" /><span class="slider-track"></span></span>
+            <span>CCOR-2 자동모드</span>
+          </label>
+          <label class="switch-label">
+            <span class="switch"><input type="checkbox" id="autoCOR2A" /><span class="slider-track"></span></span>
+            <span>COR2-A 자동모드</span>
+          </label>
+          <label class="switch-label">
+            <span class="switch"><input type="checkbox" id="autoHI1A" /><span class="slider-track"></span></span>
+            <span>HI1-A 자동모드</span>
           </label>
           <label class="switch-label wake-label">
             <span class="switch"><input type="checkbox" id="wakeLockToggle" /><span class="slider-track"></span></span>
@@ -793,6 +833,10 @@
         </div>
         <div class="auto-line" id="autoLineC2">C2 자동모드: 꺼짐</div>
         <div class="auto-line" id="autoLineC3">C3 자동모드: 꺼짐</div>
+        <div class="auto-line" id="autoLineCCOR1">CCOR-1 자동모드: 꺼짐</div>
+        <div class="auto-line" id="autoLineCCOR2">CCOR-2 자동모드: 꺼짐</div>
+        <div class="auto-line" id="autoLineCOR2A">COR2-A 자동모드: 꺼짐</div>
+        <div class="auto-line" id="autoLineHI1A">HI1-A 자동모드: 꺼짐</div>
         <div class="auto-line" id="wakeLine">☀️ 화면 안 꺼짐: 꺼짐</div>
         <div class="auto-line" id="chimeLine">🔔 발견 알림음: 켜짐 · 70점 이상 확실 후보를 찾으면 알려줘요</div>
       </div>
@@ -810,7 +854,11 @@
       <div style="display:grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap:6px; padding-top:4px; border-top:1px solid var(--border);">
         <a id="linkC2" class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://soho.nascom.nasa.gov/data/REPROCESSING/Completed/2026/c2/20261220/">📥 오늘 C2 사진</a>
         <a id="linkC3" class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://soho.nascom.nasa.gov/data/REPROCESSING/Completed/2026/c3/20261220/">📥 오늘 C3 사진</a>
-        <a class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://sungrazer.nrl.navy.mil/report">📝 보고서 제출</a>
+        <a id="linkCCOR1" class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://services.swpc.noaa.gov/products/ccor1/jpegs/" target="_blank" rel="noopener">📥 오늘 CCOR-1 사진</a>
+        <a id="linkCCOR2" class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://services.swpc.noaa.gov/products/ccor2/jpegs/" target="_blank" rel="noopener">📥 오늘 CCOR-2 사진</a>
+        <a id="linkCOR2A" class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://secchi.nrl.navy.mil/png/a/cor2/" target="_blank" rel="noopener">📥 COR2-A 사진 폴더</a>
+        <a id="linkHI1A" class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://secchi.nrl.navy.mil/png/a/hi/" target="_blank" rel="noopener">📥 HI1-A 사진 폴더</a>
+        <a class="btn btn-sub" style="min-height:38px; font-size:11.5px; text-decoration:none;" href="https://sungrazer.nrl.navy.mil/report" target="_blank" rel="noopener">📝 보고서 제출</a>
       </div>
     </section>
 
@@ -900,6 +948,119 @@
       <div class="cand-list" id="autoCandListC3"></div>
     </section>
 
+
+    <section class="panel auto-result-panel ccor1" id="autoPanelCCOR1" data-cam="CCOR1">
+      <div class="row-between">
+        <span class="sec-title">📡 CCOR-1 (GOES-19) 실시간 감시 결과</span>
+        <span class="auto-badge" id="autoBadgeCCOR1">대기 중</span>
+      </div>
+      <div class="auto-files" id="autoFilesCCOR1">
+        <div class="auto-files-empty">GOES CCOR-1 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>
+      </div>
+      <div class="auto-viewer" id="autoViewerCCOR1" hidden>
+        <div class="auto-canvas-box">
+          <canvas id="autoCanvasCCOR1" width="512" height="512"></canvas>
+          <div class="frame-pill" id="autoFramePillCCOR1">Frame 1 / 3</div>
+        </div>
+        <div class="blink-controls">
+          <div class="seg-group" id="autoFrameSelectCCOR1">
+            <button class="seg-btn active" data-f="0" type="button">1번</button>
+            <button class="seg-btn" data-f="1" type="button">2번</button>
+            <button class="seg-btn" data-f="2" type="button">3번</button>
+          </div>
+          <button class="seg-btn active" id="autoPlayCCOR1" type="button" style="background:#1e293b; color:#fff; padding:0 12px;">⏸ 일시정지</button>
+        </div>
+      </div>
+      <div class="auto-summary muted" id="autoSummaryCCOR1">GOES CCOR-1 자동모드를 켜면 여기에 GOES CCOR-1만의 분석 결과가 따로 표시돼요.</div>
+      <div class="auto-meta" id="autoMetaCCOR1"></div>
+      <div class="cand-list" id="autoCandListCCOR1"></div>
+      <div class="auto-folder-link"><a href="https://services.swpc.noaa.gov/products/ccor1/jpegs/" target="_blank" rel="noopener">📥 CCOR-1 공식 사진 폴더 (NOAA SWPC) ↗</a></div>
+    </section>
+
+    <section class="panel auto-result-panel ccor2" id="autoPanelCCOR2" data-cam="CCOR2">
+      <div class="row-between">
+        <span class="sec-title">📡 CCOR-2 (SOLAR-1) 실시간 감시 결과</span>
+        <span class="auto-badge" id="autoBadgeCCOR2">대기 중</span>
+      </div>
+      <div class="auto-files" id="autoFilesCCOR2">
+        <div class="auto-files-empty">SOLAR-1 CCOR-2 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>
+      </div>
+      <div class="auto-viewer" id="autoViewerCCOR2" hidden>
+        <div class="auto-canvas-box">
+          <canvas id="autoCanvasCCOR2" width="512" height="512"></canvas>
+          <div class="frame-pill" id="autoFramePillCCOR2">Frame 1 / 3</div>
+        </div>
+        <div class="blink-controls">
+          <div class="seg-group" id="autoFrameSelectCCOR2">
+            <button class="seg-btn active" data-f="0" type="button">1번</button>
+            <button class="seg-btn" data-f="1" type="button">2번</button>
+            <button class="seg-btn" data-f="2" type="button">3번</button>
+          </div>
+          <button class="seg-btn active" id="autoPlayCCOR2" type="button" style="background:#1e293b; color:#fff; padding:0 12px;">⏸ 일시정지</button>
+        </div>
+      </div>
+      <div class="auto-summary muted" id="autoSummaryCCOR2">SOLAR-1 CCOR-2 자동모드를 켜면 여기에 SOLAR-1 CCOR-2만의 분석 결과가 따로 표시돼요.</div>
+      <div class="auto-meta" id="autoMetaCCOR2"></div>
+      <div class="cand-list" id="autoCandListCCOR2"></div>
+      <div class="auto-folder-link"><a href="https://services.swpc.noaa.gov/products/ccor2/jpegs/" target="_blank" rel="noopener">📥 CCOR-2 공식 사진 폴더 (NOAA SWPC) ↗</a></div>
+    </section>
+
+    <section class="panel auto-result-panel cor2a" id="autoPanelCOR2A" data-cam="COR2A">
+      <div class="row-between">
+        <span class="sec-title">📡 STEREO-A COR2 실시간 감시 결과</span>
+        <span class="auto-badge" id="autoBadgeCOR2A">대기 중</span>
+      </div>
+      <div class="auto-files" id="autoFilesCOR2A">
+        <div class="auto-files-empty">STEREO-A COR2 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>
+      </div>
+      <div class="auto-viewer" id="autoViewerCOR2A" hidden>
+        <div class="auto-canvas-box">
+          <canvas id="autoCanvasCOR2A" width="512" height="512"></canvas>
+          <div class="frame-pill" id="autoFramePillCOR2A">Frame 1 / 3</div>
+        </div>
+        <div class="blink-controls">
+          <div class="seg-group" id="autoFrameSelectCOR2A">
+            <button class="seg-btn active" data-f="0" type="button">1번</button>
+            <button class="seg-btn" data-f="1" type="button">2번</button>
+            <button class="seg-btn" data-f="2" type="button">3번</button>
+          </div>
+          <button class="seg-btn active" id="autoPlayCOR2A" type="button" style="background:#1e293b; color:#fff; padding:0 12px;">⏸ 일시정지</button>
+        </div>
+      </div>
+      <div class="auto-summary muted" id="autoSummaryCOR2A">STEREO-A COR2 자동모드를 켜면 여기에 STEREO-A COR2만의 분석 결과가 따로 표시돼요.</div>
+      <div class="auto-meta" id="autoMetaCOR2A"></div>
+      <div class="cand-list" id="autoCandListCOR2A"></div>
+      <div class="auto-folder-link"><a href="https://secchi.nrl.navy.mil/png/a/cor2/" target="_blank" rel="noopener">📥 COR2-A 공식 사진 폴더 (NRL SECCHI) ↗</a></div>
+    </section>
+
+    <section class="panel auto-result-panel hi1a" id="autoPanelHI1A" data-cam="HI1A">
+      <div class="row-between">
+        <span class="sec-title">📡 STEREO-A HI1 실시간 감시 결과</span>
+        <span class="auto-badge" id="autoBadgeHI1A">대기 중</span>
+      </div>
+      <div class="auto-files" id="autoFilesHI1A">
+        <div class="auto-files-empty">STEREO-A HI1 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>
+      </div>
+      <div class="auto-viewer" id="autoViewerHI1A" hidden>
+        <div class="auto-canvas-box">
+          <canvas id="autoCanvasHI1A" width="512" height="512"></canvas>
+          <div class="frame-pill" id="autoFramePillHI1A">Frame 1 / 3</div>
+        </div>
+        <div class="blink-controls">
+          <div class="seg-group" id="autoFrameSelectHI1A">
+            <button class="seg-btn active" data-f="0" type="button">1번</button>
+            <button class="seg-btn" data-f="1" type="button">2번</button>
+            <button class="seg-btn" data-f="2" type="button">3번</button>
+          </div>
+          <button class="seg-btn active" id="autoPlayHI1A" type="button" style="background:#1e293b; color:#fff; padding:0 12px;">⏸ 일시정지</button>
+        </div>
+      </div>
+      <div class="auto-summary muted" id="autoSummaryHI1A">STEREO-A HI1 자동모드를 켜면 여기에 STEREO-A HI1만의 분석 결과가 따로 표시돼요.</div>
+      <div class="auto-meta" id="autoMetaHI1A"></div>
+      <div class="cand-list" id="autoCandListHI1A"></div>
+      <div class="auto-folder-link"><a href="https://secchi.nrl.navy.mil/png/a/hi/" target="_blank" rel="noopener">📥 HI1-A 공식 사진 폴더 (NRL SECCHI) ↗</a></div>
+    </section>
+
     <!-- 4. Live Recent Registered Reports -->
     <section class="panel">
       <div class="row-between">
@@ -920,7 +1081,7 @@
   <script src="engine.js"></script>
   <script>
     // 화면 버전 — 업데이트할 때마다 이 상수와 sw.js CACHE_NAME을 1씩 함께 올립니다.
-    const APP_VERSION = 'v12';
+    const APP_VERSION = 'v13';
     (function syncAppVersionBadge() {
       const badge = document.getElementById('appVersionBadge');
       if (badge) badge.textContent = APP_VERSION;
@@ -963,6 +1124,9 @@
         badgeEl: cfg.badgeEl || null,
         summaryEl: cfg.summaryEl || null,
         origSize: 1024,
+        origW: 1024,
+        origH: 1024,
+        gapMin: null,
         loadedImgs: [null, null, null],
         grayFrames: [null, null, null],
         compressedB64: [null, null, null],
@@ -996,15 +1160,19 @@
     function updateLearnedBadge(n, info) {
       if (n === undefined || n === null) return;
       const fmt = (v) => Number(v || 0).toLocaleString('ko-KR');
-      let txt = `🧠 실제 혜성 ${fmt(n)}건 학습`;
+      const total = (info && info.learned_count_total) ? info.learned_count_total : n;
+      const camN = (info && info.cameras_supported && info.cameras_supported.length) ? info.cameras_supported.length : 2;
+      let txt = `🧠 전체 혜성 ${fmt(total)}건 학습`;
       if (info && info.years_covered) txt += ` (${info.years_covered})`;
-      if (info && info.patch_frames) txt += ` · 패치 ${info.patch_frames}프레임`;
+      txt += ` · ${camN}개 카메라`;
       learnedBadge.textContent = txt;
       const sub = document.getElementById('learnedDetail');
       if (sub && info) {
         const parts = [];
+        const bt = info.by_camera_total || info.by_camera || {};
+        const bkeys = Object.keys(bt);
+        if (bkeys.length) parts.push('카메라별 ' + bkeys.map((k) => `${k} ${fmt(bt[k])}`).join(' · '));
         if (info.distinct_comets) parts.push(`고유 혜성 ${fmt(info.distinct_comets)}개`);
-        if (info.patch_comets) parts.push(`아카이브 사진 ${info.patch_comets}건`);
         if (info.cosmic_ray_patches) parts.push(`우주선 ${fmt(info.cosmic_ray_patches)} + 별 ${fmt(info.star_patches || 0)} 대조 패치`);
         if (info.groups && info.groups.length) parts.push(info.groups.join(' / '));
         sub.textContent = parts.join(' · ');
@@ -1050,7 +1218,9 @@
 
     // Put a loaded Image into a view's slot idx: 512 gray analysis frame + (manual) preview + file name.
     function applyImageToView(view, img, idx, name) {
-      view.origSize = Math.max(img.width, img.height) >= 800 ? 1024 : 512;
+      view.origSize = Math.max(img.width, img.height) >= 800 ? img.width : 512;
+      view.origW = img.width;
+      view.origH = img.height;
       view.loadedImgs[idx] = img;
       view.names[idx] = name || '';
       view.grayFrames[idx] = imageToGray512(img);
@@ -1243,7 +1413,7 @@
       const rejSpeed = data.rejected_speed_count || 0;
       const cutoff = data.candidate_cutoff || 70;
       updateLearnedBadge(data.learned_count, data.model_info);
-      const metaBase = `최근 기등록 ${data.reports_checked || 0}건 대조 · 표시 기준 ${cutoff}점`;
+      const metaBase = `최근 기등록 ${data.reports_checked || 0}건 대조(${view.cam || '-'} 대상 ${(data.known_reports_for_camera !== undefined ? data.known_reports_for_camera : '-')}건) · 표시 기준 ${cutoff}점`;
 
       if (view.kind === 'manual') {
         view.statusEl.textContent = `확실 후보 ${cands.length}개 · 배경별 ${stars.length}개 · 약한 후보 ${weakCount}개 숨김`;
@@ -1266,7 +1436,7 @@
       if (!view.grayFrames[0] || !view.grayFrames[1] || !view.grayFrames[2]) throw new Error('사진을 정확히 3장 올려주세요.');
       const model = await loadModel();
       view.cam = camera;
-      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model);
+      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model, view.gapMin);
       return applyResultToView(view, data);
     }
 
@@ -1317,12 +1487,22 @@
       });
     }
 
-    const AUTO_STATE = {
-      C2: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐', view: makeAutoView('C2') },
-      C3: { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐', view: makeAutoView('C3') }
-    };
-    setupViewControls(AUTO_STATE.C2.view);
-    setupViewControls(AUTO_STATE.C3.view);
+    const AUTO_CAMERAS = [
+      { key: 'C2', label: 'C2' },
+      { key: 'C3', label: 'C3' },
+      { key: 'CCOR1', label: 'CCOR-1' },
+      { key: 'CCOR2', label: 'CCOR-2' },
+      { key: 'COR2A', label: 'COR2-A' },
+      { key: 'HI1A', label: 'HI1-A' }
+    ];
+    const AUTO_LABEL = {};
+    AUTO_CAMERAS.forEach((c) => { AUTO_LABEL[c.key] = c.label; });
+    const AUTO_STATE = {};
+    AUTO_CAMERAS.forEach((c) => {
+      const st = { on: false, timer: null, busy: false, lastKey: '', lastFiles: [], lastCheck: null, status: '꺼짐', view: makeAutoView(c.key) };
+      AUTO_STATE[c.key] = st;
+      setupViewControls(st.view);
+    });
 
     // r.jina.ai는 같은 원본 URL의 렌더링 결과를 캐시해서 NASA 폴더 목록이 옛 상태로 굳는다
     // (2026-12-21 검증: 캐시 없는 URL은 ..._0030에서 멈춤, 캐시 우회 URL은 ..._0042까지 반환).
@@ -1429,6 +1609,78 @@
       return names.slice(-3);
     }
 
+    // ---- v13 live sources: NOAA SWPC CCOR-1/CCOR-2 (direct CORS) + NRL SECCHI STEREO-A (via jina listing / weserv image CDN) ----
+    const SWPC_PRODUCTS = 'https://services.swpc.noaa.gov/products/';
+    const SECCHI_BASE = 'https://secchi.nrl.navy.mil/png/a';
+    const SECCHI_DIR = { COR2A: ['cor2', 'dbc2A'], HI1A: ['hi', 'tbh1A'] };
+    const __secchiDay = {};
+
+    async function fetchDirText(url) {
+      for (const src of DIR_SOURCES) {
+        try {
+          const res = await fetchWithTimeout(src.make(url), src.timeout, src.headers);
+          if (!res.ok) continue;
+          const text = await res.text();
+          if (text && text.length > 20) return text;
+        } catch (e) { /* try the next route */ }
+      }
+      throw new Error('폴더 목록을 불러오지 못했습니다');
+    }
+
+    async function fetchLatestSwpcNames(cam) {
+      const res = await fetchWithTimeout(SWPC_PRODUCTS + cam.toLowerCase() + '/jpegs.json', 12000);
+      if (!res.ok) throw new Error('SWPC 응답 오류 ' + res.status);
+      const arr = await res.json();
+      const names = (arr || []).map((x) => String((x && x.url) || '').split('/').pop())
+        .filter((n) => /^\d{8}_\d{4}_ccor[12]_1024by960\.jpg$/.test(n));
+      if (names.length < 3) throw new Error('최신 사진이 아직 3장이 되지 않았습니다');
+      return names.slice(-3);
+    }
+
+    async function fetchSecchiLatestNames(cam) {
+      const dir = SECCHI_DIR[cam][0], code = SECCHI_DIR[cam][1];
+      const year = new Date().getUTCFullYear();
+      let day = null;
+      const cache = __secchiDay[cam];
+      if (cache && Date.now() - cache.at < 300000) day = cache.day;
+      if (!day) {
+        const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/`);
+        const days = Array.from(new Set(yearText.match(/\d{8}(?=\/)/g) || [])).sort();
+        if (!days.length) throw new Error('SECCHI 연도 폴더에 날짜가 없습니다');
+        day = days[days.length - 1];
+        __secchiDay[cam] = { day: day, at: Date.now() };
+      }
+      const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/${day}/1024/`);
+      const rx = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png', 'g');
+      const names = Array.from(new Set(listText.match(rx) || [])).sort();
+      if (names.length < 3) throw new Error('최신 사진이 아직 3장이 되지 않았습니다');
+      return names.slice(-3);
+    }
+
+    function latestNamesFor(cam) {
+      if (cam === 'C2' || cam === 'C3') return fetchLatestNasaNames(cam);
+      if (cam === 'CCOR1' || cam === 'CCOR2') return fetchLatestSwpcNames(cam);
+      return fetchSecchiLatestNames(cam);
+    }
+
+    function latestImageUrlFor(cam, name) {
+      if (cam === 'C2' || cam === 'C3') return nasaImageUrl(cam.toLowerCase(), name);
+      if (cam === 'CCOR1' || cam === 'CCOR2') return `${SWPC_PRODUCTS}${cam.toLowerCase()}/jpegs/${name}`;
+      const dir = SECCHI_DIR[cam][0];
+      const ymd = name.slice(0, 8);
+      return `${SECCHI_BASE}/${dir}/${ymd.slice(0, 4)}/${ymd}/1024/${name}`;
+    }
+
+    // Actual frame spacing (minutes) from the file timestamps (YYYYMMDD_HHMM[SS] names).
+    function computeGapMin(names) {
+      const ts = (names || []).map(parseSohoFileTime).filter(Boolean);
+      if (ts.length >= 2) {
+        const gap = (ts[ts.length - 1].getTime() - ts[0].getTime()) / 60000 / (ts.length - 1);
+        if (gap >= 1 && gap <= 240) return Math.round(gap * 10) / 10;
+      }
+      return null;
+    }
+
     async function loadRemoteImage(url) {
       let lastErr = null;
       for (const src of IMG_SOURCES) {
@@ -1462,8 +1714,9 @@
       const st = AUTO_STATE[cam];
       const view = st.view;
       if (!view.filesEl) return;
+      const lbl = AUTO_LABEL[cam] || cam;
       if (!st.lastFiles || !st.lastFiles.length) {
-        view.filesEl.innerHTML = `<div class="auto-files-empty">${cam} 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>`;
+        view.filesEl.innerHTML = `<div class="auto-files-empty">${lbl} 자동모드를 켜면 불러온 최신 3장 파일명과 시각이 여기에 표시돼요.</div>`;
         return;
       }
       const labels = ['1번 (이전)', '2번 (중간)', '3번 (최신)'];
@@ -1478,8 +1731,9 @@
       const st = AUTO_STATE[cam];
       const view = st.view;
       const line = document.getElementById('autoLine' + cam);
+      const lbl = AUTO_LABEL[cam] || cam;
       if (line) {
-        const parts = [`${cam} 자동모드: ${st.on ? '켜짐' : '꺼짐'}`];
+        const parts = [`${lbl} 자동모드: ${st.on ? '켜짐' : '꺼짐'}`];
         if (st.lastCheck) parts.push(`마지막 확인 ${fmtClock(st.lastCheck)}`);
         if (st.lastFiles && st.lastFiles.length) parts.push(`불러온 파일: ${st.lastFiles.join(', ')}`);
         if (st.status && (st.on || st.status !== '꺼짐')) parts.push(`상태: ${st.status}`);
@@ -1501,9 +1755,9 @@
       if (!view.lastResult && view.summaryEl) {
         const failed = st.status && /실패|오류/.test(st.status);
         if (st.on) {
-          view.summaryEl.textContent = failed ? `⚠️ ${st.status}` : `${cam} 자동 감시 준비 중… (${st.status})`;
+          view.summaryEl.textContent = failed ? `⚠️ ${st.status}` : `${lbl} 자동 감시 준비 중… (${st.status})`;
         } else {
-          view.summaryEl.textContent = `${cam} 자동모드를 켜면 여기에 ${cam}만의 분석 결과가 따로 표시돼요.`;
+          view.summaryEl.textContent = `${lbl} 자동모드를 켜면 여기에 ${lbl}만의 분석 결과가 따로 표시돼요.`;
         }
         view.summaryEl.classList.add('muted');
       }
@@ -1511,7 +1765,8 @@
 
     function renderAutoWarning() {
       const warn = document.getElementById('autoWarning');
-      if (warn) warn.hidden = !(AUTO_STATE.C2.on && AUTO_STATE.C3.on);
+      const onCount = AUTO_CAMERAS.filter((c) => AUTO_STATE[c.key].on).length;
+      if (warn) warn.hidden = onCount < 2;
     }
 
     // Analyze one camera's auto view with the JS engine — never touches manualView or the other camera.
@@ -1522,7 +1777,7 @@
       }
       const model = await loadModel();
       view.cam = cam;
-      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model);
+      const data = SohoCometEngine.analyzeFrames(view.grayFrames, view.cam, view.origSize, model, view.gapMin);
       return applyResultToView(view, data);
     }
 
@@ -1531,12 +1786,12 @@
       const view = st.view;
       if (!st.on || st.busy) return;
       st.busy = true;
-      const camLower = cam.toLowerCase();
+      const lbl = AUTO_LABEL[cam] || cam;
       st.lastCheck = new Date();
-      st.status = 'NASA 최신 사진 확인 중…';
+      st.status = '최신 사진 확인 중…';
       renderAutoUI(cam);
       try {
-        const names = await fetchLatestNasaNames(cam);
+        const names = await latestNamesFor(cam);
         const key = names.join('|');
         if (key === st.lastKey) {
           st.status = '변화 없음 · 최신 3장 그대로 (재분석 생략)';
@@ -1547,10 +1802,12 @@
         renderAutoUI(cam);
         const imgs = [];
         for (let i = 0; i < 3; i++) {
-          const img = await loadRemoteImage(nasaImageUrl(camLower, names[i]));
+          const img = await loadRemoteImage(latestImageUrlFor(cam, names[i]));
           if (!st.on) return; // switched off while downloading
           imgs.push(img);
         }
+        st.gapMin = computeGapMin(names);
+        view.gapMin = st.gapMin;
         // Store into this camera's own auto view — never into the shared manual slots/view.
         for (let i = 0; i < 3; i++) applyImageToView(view, imgs[i], i, names[i]);
         st.lastFiles = names.slice();
@@ -1607,10 +1864,8 @@
         renderAutoWarning();
       });
     }
-    setupAutoToggle('C2', 'autoC2');
-    setupAutoToggle('C3', 'autoC3');
-    renderAutoUI('C2');
-    renderAutoUI('C3');
+    AUTO_CAMERAS.forEach((c) => setupAutoToggle(c.key, 'auto' + c.key));
+    AUTO_CAMERAS.forEach((c) => renderAutoUI(c.key));
 
     // ------------------------------------------------------------------
     // 🔔 발견 알림음 (Web Audio API, no audio files)
@@ -1886,9 +2141,12 @@
           ? `\n[1024 기준] ` + c.pts_1024.map((p, i) => `F${i + 1} (${p[0]},${p[1]})`).join(' / ')
           : '';
 
+        const noKnownList = view.lastResult && view.lastResult.known_reports_for_camera === 0;
         const knownInfo = isKnown
           ? `⚠️ 기등록 유사 보고서: ${esc(c.known_match.title)} (${esc(c.known_match.contributor)}, ${esc(c.known_match.date)}, 거리 ${c.known_match.distance_px}px)`
-          : `✅ 최근 Sungrazer 보고서 중 일치하는 기등록 혜성 없음 (신규 후보 가능성!)`;
+          : (noKnownList
+            ? `ℹ️ ${esc(cam)}는 기등록 LASCO 좌표 대조 대상이 아니에요 (좌표계가 달라 Sungrazer 보고 목록에서 직접 확인해 주세요).`
+            : `✅ 최근 Sungrazer 보고서 중 일치하는 기등록 혜성 없음 (신규 후보 가능성!)`);
 
         const grp = esc(c.predicted_group || '미분류');
         const grpPct = Math.round((c.group_similarity || 0) * 100);
@@ -1909,7 +2167,7 @@
             <span class="morph-note">형태 유사도 ${morphPct}% · 속도 ${speedTxt}</span>
           </div>
           <div style="font-size:12px; color:#cbd5e1;">${knownInfo}</div>
-          <div class="coord-box">[${cam} ${origSize}×${origSize} · Upper Left (0,0) 기준]
+          <div class="coord-box">[${cam} ${view.origW || origSize}×${view.origH || origSize} · Upper Left (0,0) 기준]
 ${ptsText}${pts1024Txt}</div>
           <div style="font-size:11px; color:var(--muted);">위 좌표 박스를 길게 누르면 바로 복사할 수 있어요 · 속도는 1024px 기준 환산값</div>
         `;

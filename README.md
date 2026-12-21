@@ -1,50 +1,60 @@
 # ☄️ SOHO 혜성 AI 탐색기 (PWA)
 
-SOHO LASCO **C2 / C3** 코로나그래프 연속 사진 3장을 고르면, **서버 없이 브라우저 안에서** 혜성 후보 궤적과 Sungrazer 보고용 1024 기준 좌표를 뽑아 주는 정적 웹앱(PWA)입니다.
+**6개 카메라**(LASCO C2·C3, GOES-19 CCOR-1, SOLAR-1 CCOR-2, STEREO-A COR2-A·HI1-A)의 연속 사진 3장을 고르면, **서버 없이 브라우저 안에서** 혜성 후보 궤적과 Sungrazer 보고용 좌표를 뽑아 주는 정적 웹앱(PWA)입니다.
 
-- 기존 Flask 백엔드(`app.py`)의 탐지·점수 로직을 순수 JavaScript(`engine.js`, Canvas + TypedArray)로 1:1 포팅했습니다.
-- 2000~2026년 Sungrazer 4,409건 학습 모델(`comet_model.json`, 약 60 KB)을 그대로 포함했습니다.
+- 기존 Flask 백엔드(`app.py`)의 탐지·점수 로직을 순수 JavaScript(`engine.js`, Canvas + TypedArray)로 1:1 포팅했고, v13에서 카메라별 프로파일(태양 중심·차폐막/시야 마스크·프레임 간격·속도 분포·텍스트 마스크)을 양쪽 엔진에 동일하게 적용했습니다.
+- 2000~2026년 Sungrazer LASCO C2/C3 4,409건 + CCOR-1 709건 + CCOR-2 141건 + STEREO 확인 114건(좌표 없음) 학습 모델(`comet_model.json`, 약 84 KB)을 그대로 포함했습니다.
 - GitHub Pages 같은 정적 호스팅에 폴더째 올리면 바로 동작합니다. 설치(PWA)하면 오프라인에서도 분석할 수 있습니다.
 
 ## 주요 기능
 
 | 단계 | 내용 |
 | --- | --- |
-| 입력 | LASCO C2/C3 512×512(원본 1024) 연속 3장, 약 12분 간격 기준 |
-| 전처리 | 512×512 리사이즈 → 3프레임 시간 중앙값 배경 차감 → 마스크(차폐막·시야·타임스탬프 제거) → 링 평균 제거(sharp map) |
-| 피크 | 3×3 스무딩, 적응 임계값(0.6 × 99.9th percentile, 최소 6.0), 5×5 로컬 최대값, 프레임당 C2 110 / C3 160 개 |
+| 입력 | 6개 카메라 선택: LASCO C2/C3 1024 JPEG(12분 간격), GOES-19 CCOR-1·SOLAR-1 CCOR-2 1204×1205 JPEG(15분), STEREO-A COR2-A(15분)·HI1-A(40분) 1024 PNG. 프레임 간격은 파일명 시각에서 자동 계산해 속도 환산에 사용 |
+| 카메라 프로파일 | `comet_model.json`의 `cameras`(512 분석 공간): 태양 중심(`cx,cy`), 마스크 중심/반경(`mask_cx,cy`, `inner,outer`), 분면 기준점, 텍스트/로고 마스크 박스, 기본 프레임 간격(`gap_min`), `max_peaks`, `min_cos_turn`, `max_perp`, 별 드리프트 규칙(`star_angle_deg` — CCOR/STEREO는 0으로 비활성), 속도 하드컷. HI1-A는 태양이 프레임 오른쪽 밖(가상 태양 중심 614,256) |
+| 전처리 | 512×512 리사이즈 → 3프레임 시간 중앙값 배경 차감 → 마스크(차폐막·시야·타임스탬프/로고) → 링 평균 제거(sharp map) |
+| 피크 | 3×3 스무딩, 적응 임계값(0.6 × 99.9th percentile, 최소 6.0), 5×5 로컬 최대값, 프레임당 C2 110 / C3 160 / CCOR 130 / COR2A 130 / HI1A 150 개 |
 | 궤적 | 3프레임 등속 직선 매칭(허용 스텝 비율 0.35~2.8, cos_turn ≥ 0.95/0.90, perp ≤ 1.6/1.3) |
-| 하드컷 | 학습된 속도 분포 기반 C2 24.78~147.56 px/h, C3 3.5~26.73 px/h (0.7×p0.5 ~ 1.35×p99.5) |
-| 점수 | fit 20 + 밝기 일관성 8 + 강도 8 + 품질(SNR) 12 + 혜성군 유사도(mixture) 18 + 형태(morph_model) 14 + 속도 타당성 20, 배경 별은 ×0.30 |
+| 하드컷 | 학습된 카메라별 속도 분포 기반 (1024 정규화 px/h, 프레임 간격 반영): C2 24.78~147.56, C3 3.5~26.73, CCOR-1 0.95~25.26, CCOR-2 1.25~24.23, COR2A 8.42~56.03, HI1A 3.38~22.49 |
+| 점수 | fit 20 + 밝기 일관성 8 + 강도 8 + 품질(SNR) 12 + 혜성군 유사도(mixture) 18 + 형태(morph_model) 14 + 속도 타당성 20, 배경 별은 ×0.30(LASCO만) |
 | 필터 | 배경 별(+X 수평 드리프트) 분리, 70점 이상 확실 후보(최대 5), 70점 미만 약한 후보는 기본 접힘 토글 버튼(`약한 후보 N개 보기 ▾`, 최대 10개, 블링크용 `pts_512`·좌표·속도·혜성군 포함)으로 펼쳐 확인 |
-| 대조 | 모델에 담긴 2026년 정규화 보고 80건 궤적(1024 UL 폴리라인)과 기하학적 대조(방향·속도·태양방향·거리 40px) |
-| 자동모드 | `C2 자동모드` / `C3 자동모드` 슬라이드 토글. NASA SOHO `REPROCESSING/Completed/{YYYY}/{c2\|c3}/{YYYYMMDD}/`(00시 UTC 직후 3장 미만이면 전날 폴더까지)에서 최신 `*_1024.jpg` 3장을 받아 해당 카메라 전용 자동 뷰로 분석. C2와 C3는 각각 자기만의 결과 카드(`📡 C2 실시간 감시 결과` / `📡 C3 실시간 감시 결과`)에 ① 최신 3장 파일명·UTC/KST 시각, ② 미니 블링크 비교기(프레임 전환·재생), ③ 확실 후보(70점+)·약한 후보 펼치기 토글·배경별 수를 따로 표시하고, 수동 업로드/분석 결과(2·3번 섹션)는 자동모드와 서로 덮어쓰지 않음. 켜자마자 1회, 이후 15초마다 새 사진 확인(같은 3장이면 재분석 생략). 두 스위치를 동시에 켜면 `⚡ C2·C3 동시 자동 감시 중 — 네트워크 사용량이 늘어나지만 C2와 C3 결과는 아래에 각각 따로 표시돼요!` 배너 표시. 같은 영역의 `☀️ 화면 안 꺼짐` 슬라이드 토글은 Screen Wake Lock API로 분석 중 화면이 꺼지지 않게 유지(탭으로 돌아오면 자동 재획득, 미지원 브라우저는 안내 문구 표시). `🔔 발견 알림음` 슬라이드 토글(기본 ON)과 `🔊 소리 테스트` 버튼: 자동모드가 새 3장을 분석해 70점 이상 확실 후보(`confirmed.length > 0`)를 찾으면 Web Audio API로 합성한 C5-E5-G5-C6 4음 우주 차임벨(`playDiscoveryChime()`, 외부 오디오 파일 없음)을 1회 울리고 상태줄·배너에 `🔔 혜성 의심 후보 발견!`를 표시(같은 3장 재확인 생략 시·알림음 OFF 시에는 울리지 않음, 자동모드/알림음 토글 ON·테스트 버튼 클릭 때 `AudioContext.resume()`으로 자동재생 제한 해제) |
-| UI | 다크 테마, 블링크 비교기(자동 재생/프레임 선택), 후보 오버레이, C2/C3 오늘 폴더 링크(UTC 자동 갱신), 실시간 Sungrazer 보고 목록 |
+| 대조 | 모델에 담긴 2026년 정규화 보고 80건 궤적(1024 UL 폴리라인)과 기하학적 대조(방향·속도·태양방향·거리 40px). CCOR/STEREO는 좌표계가 달라 LASCO 대조 대상에서 제외됨을 결과 카드에 표시 |
+| 자동모드 | 6개 카메라 각각의 자동모드 슬라이드 토글(`C2`, `C3`, `CCOR-1`, `CCOR-2`, `COR2-A`, `HI1-A` 자동모드). 켜면 바로 1회 확인 후 15초마다 새 사진 확인(같은 3장이면 재분석 생략). 소스: C2/C3 NASA SOHO `REPROCESSING/Completed/{YYYY}/{c2\|c3}/{YYYYMMDD}/`, CCOR-1/CCOR-2 NOAA SWPC `products/ccor{1,2}/jpegs.json`(직접 CORS), STEREO-A NRL SECCHI `png/a/{cor2\|hi}/{YYYY}/{YYYYMMDD}/1024/`(r.jina.ai 목록 + images.weserv.nl PNG). 각 카메라가 자기만의 결과 카드(`📡 … 실시간 감시 결과`)에 ① 최신 3장 파일명·UTC/KST 시각, ② 미니 블링크 비교기(프레임 전환·재생), ③ 확실 후보(70점+)·약한 후보 펼치기 토글·배경별 수, ④ 공식 사진 폴더 링크를 따로 표시. 2개 이상 카메라를 동시에 켜면 `⚡ 여러 카메라 동시 자동 감시 중 …` 배너. `☀️ 화면 안 꺼짐`(Screen Wake Lock), `🔔 발견 알림음`(Web Audio C5-E5-G5-C6 차임벨, 기본 ON)·`🔊 소리 테스트` 버튼도 그대로 |
 
 ## 자동모드와 CORS
 
 - NASA `soho.nascom.nasa.gov`는 `Access-Control-Allow-Origin` 헤더가 없어서 브라우저에서 직접 `fetch`할 수 없습니다. 그래서 GitHub Pages(정적) 버전은 **폴더 목록**을 `r.jina.ai` 렌더링 텍스트로, **1024 JPEG 바이너리**를 `images.weserv.nl`/`wsrv.nl` 이미지 CDN(CORS `*`)을 통해 받고, 안 되면 `api.allorigins.win`·`api.codetabs.com` 를 마지막으로 시도합니다.
+- NOAA SWPC CCOR-1/CCOR-2(`services.swpc.noaa.gov/products/ccor{1,2}/jpegs.json`, `/jpegs/*.jpg`)는 `Access-Control-Allow-Origin: *`를 보내므로 브라우저가 직접 받습니다(15분 간격, 실제 JPEG 크기 1204×1205).
+- NRL SECCHI STEREO-A(`secchi.nrl.navy.mil/png/a/{cor2,hi}/…`)는 CORS 헤더가 없어 폴더 목록(연도 → 최신 날짜 폴더 → `/1024/`)을 `r.jina.ai`(캐시 버스터 `_t` + `X-No-Cache`)로, 1024 PNG를 `images.weserv.nl`(URL 전체 인코딩)로 받습니다. 최신 날짜 폴더는 5분간 캐시하고, HI1-A는 하루 폴더에 `tbh1A`/`tbh2A`가 섞여 있어 `tbh1A`만 고릅니다. (2026-12-21 기준 SECCHI 최신 게시일 2026-12-18)
+- `stereo-ssc.nascom.nasa.gov`는 연결이 거부되어 사용하지 않습니다.
 - `r.jina.ai`는 같은 원본 URL의 결과를 캐시해 폴더 목록이 `..._0030`에 멈춘 채 갱신되지 않았습니다(v11 버그). 그래서 v12부터는 NASA Apache 인덱스가 무시하는 쿼리스트링에 매 요청 다른 `_t` 캐시 버스터를 붙이고(`bustUrlCache()`/`jinaLiveUrl()`, 실시간 Sungrazer 보고 목록에도 적용) `X-No-Cache: true` 헤더를 함께 보냅니다. NASA 원본은 `?_t=...`가 붙어도 같은 목록을 주고, `r.jina.ai`는 이 헤더의 OPTIONS preflight를 허용함을 curl로 확인했습니다.
 - 이 경로는 외부 무료 릴레이에 의존하므로, 릴레이가 막히거나 느려지면 자동모드 상태줄에 `확인 실패: ...`가 표시됩니다(수동 업로드·분석은 정상 동작). `images.weserv.nl`은 JPEG를 재인코딩(약 78KB)하므로 원본과 픽셀 차이가 조금 있지만, 실제 C2 프레임 3장 비교에서 후보 좌표·점수는 사실상 동일했습니다.
-- Pickle 미니앱 버전은 백엔드가 NASA에서 직접 받아오므로(`GET api/latest?cam=c2|c3`, `GET api/latest_image?cam=..&name=..`) CORS 없이 100% 서버 경유로 동작합니다.
+- Pickle 미니앱 버전은 백엔드가 직접 받아오므로(`GET api/latest?cam=c2|c3|ccor1|ccor2|cor2a|hi1a`, `GET api/latest_image?cam=..&name=..`) CORS 없이 100% 서버 경유로 동작합니다.
+
+## 카메라별 학습 데이터 (v13)
+
+- **LASCO C2/C3**: 2000~2026 Sungrazer x-y 파일 4,164 + 2026 보고 245 = 4,409건 (기존 모델 그대로)
+- **CCOR-1/CCOR-2**: `/reports` 목록 page=0~149 (4,500행)에서 카메라 CCOR1 1,093·CCOR2 216건을 골라 상세 1,278건의 프레임 좌표·Image Size·원점(Upper Left 등)을 정규화 → 중복 제거·속도 이상치 제거 후 CCOR-1 709건(2025~2026), CCOR-2 141건(2026). 보고 좌표는 원본 FITS 2048×1920 UL 기준이라 실측한 SWPC JPEG 변환(CCOR-1 JPEG/raw 0.40·회전 ≈ -1.5°, CCOR-2 0.45·회전 ≈ 162°)으로 1024 정규화 분석 공간 속도로 환산하고 분면을 회전 보정했습니다.
+- **STEREO-A COR2-A/HI1-A**: `/confirmation_lists`의 `STEREO_Confs.txt`+`conf_20xx.txt`에서 확인 120건(카메라별 HI1A 101, HI1B 10, COR2A 3, COR2B 1 등, 2008~2019). Sungrazer는 STEREO 픽셀 궤적을 공개하지 않으므로(구 Yahoo STEREOHunter 링크 소실, `/reports`에 STEREO 카메라 없음) 속도·궤적 통계는 2000~2026 LASCO C2/C3의 **각속도(deg/h) 분포**를 실측 SECCHI 판축척(COR2-A 127.5 px/deg, HI1-A 51.2 px/deg, 1024 정규화)으로 환산해 만들었고, 그 근거를 `meta.stereo_note`에 남겼습니다.
+- **형태(morph_model)**: 실제 CCOR-1(20프레임)·CCOR-2(21프레임)·COR2-A/HI1-A(각 4프레임) 공개 아카이브 이미지로 엔진을 실행해 검증했고, LASCO 패치로 학습한 morph_model을 모든 카메라에 동일 적용합니다.
 
 ## 파일 구성
 
 ```
 index.html          메인 페이지 (다크 UI + 블링크 비교기 + 결과 카드 + PWA 연결)
-engine.js           브라우저 분석 엔진 (app.py 로직 1:1 포팅)
-comet_model.json    2000~2026 학습 모델 (comet_model_data.py에서 추출, 4,409건)
+engine.js           브라우저 분석 엔진 (app.py 로직 1:1 포팅 + 카메라 프로파일)
+comet_model.json    2000~2026 학습 모델 (C2/C3 4,409 + CCOR-1 709 + CCOR-2 141 + STEREO 확인 114)
 manifest.json       PWA 매니페스트 (standalone, #080c16)
 sw.js               서비스 워커 (앱 셸 캐시, 오프라인)
 icons/              192·512·180·32 PNG 아이콘
-tests/              JS↔Python 동등성 검증 스크립트와 픽스처
+tests/              JS↔Python 동등성 검증 스크립트와 픽스처 (CCOR1/CCOR2/COR2A/HI1A 포함)
 tools/make_icons.py 아이콘 생성 스크립트
 ```
 
 ## 버전 규칙
 
-- 화면 상단 헤더에 현재 버전 배지(`v12`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v12';` 상수를 그대로 따릅니다.
-- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v12` → `v13`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v12` → `soho-comet-ai-shell-v13`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
+- 화면 상단 헤더에 현재 버전 배지(`v13`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v13';` 상수를 그대로 따릅니다.
+- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v13` → `v14`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v13` → `soho-comet-ai-shell-v14`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
 - Pickle 미니앱 페이지(`SOHO 혜성 AI 탐색기`)도 같은 `APP_VERSION` 배지를 쓰며, 두 페이지와 `sw.js`의 버전 일치는 `tests/version_sync_harness.py`가 자동 검사합니다.
 
 ## 로컬에서 실행
@@ -75,9 +85,9 @@ python3 tests/version_sync_harness.py  # 🏷️ 화면 버전 배지·APP_VERSI
 python3 tests/cache_bust_harness.py  # 🧹 r.jina.ai 실시간 목록 캐시 우회(?_t= + X-No-Cache) 회귀 검사
 ```
 
-검증 결과: 6개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성) 모두 필드 단위 완전 일치
-(후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값 포함), `knownMatch`·`speedPlausibility`·`parseReportsHtml` 단위 테스트 통과.
-Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 30/30·미니앱 28/28, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10 통과.
+검증 결과: 10개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성, v13 CCOR1/CCOR2/COR2A/HI1A 실사진 3프레임) 모두 필드 단위 완전 일치
+(후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값·카메라 프로파일 포함), `knownMatch`·`speedPlausibility`(6개 카메라 경계 스윕)·`parseReportsHtml` 단위 테스트 통과.
+Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 47/47·미니앱 39/39, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10 통과.
 
 ## 개인정보
 

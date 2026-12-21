@@ -90,14 +90,14 @@ function makeEl(tag, id) {
   return el;
 }
 
-const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','autoLineC2','autoLineC3','wakeLine','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn'];
+const ids = ['linkC2','linkC3','analyzeBtn','viewerPanel','resultPanel','blinkCanvas','framePill','frameSelect','playToggle','candList','statusSummary','reportsCheckedTxt','recentReportsList','learnedBadge','camGroup','slot0','slot1','slot2','multiInput','autoWarning','autoC2','autoC3','wakeLockToggle','autoLineC2','autoLineC3','wakeLine','autoPanelC2','autoPanelC3','autoViewerC2','autoViewerC3','autoCanvasC2','autoCanvasC3','autoFramePillC2','autoFramePillC3','autoFrameSelectC2','autoFrameSelectC3','autoPlayC2','autoPlayC3','autoFilesC2','autoFilesC3','autoBadgeC2','autoBadgeC3','autoSummaryC2','autoSummaryC3','autoMetaC2','autoMetaC3','autoCandListC2','autoCandListC3','refreshReportsBtn','autoCCOR1','autoCCOR2','autoCOR2A','autoHI1A','autoLineCCOR1','autoLineCCOR2','autoLineCOR2A','autoLineHI1A','linkCCOR1','linkCCOR2','linkCOR2A','linkHI1A','autoPanelCCOR1','autoViewerCCOR1','autoCanvasCCOR1','autoFramePillCCOR1','autoFrameSelectCCOR1','autoPlayCCOR1','autoFilesCCOR1','autoBadgeCCOR1','autoSummaryCCOR1','autoMetaCCOR1','autoCandListCCOR1','autoPanelCCOR2','autoViewerCCOR2','autoCanvasCCOR2','autoFramePillCCOR2','autoFrameSelectCCOR2','autoPlayCCOR2','autoFilesCCOR2','autoBadgeCCOR2','autoSummaryCCOR2','autoMetaCCOR2','autoCandListCCOR2','autoPanelCOR2A','autoViewerCOR2A','autoCanvasCOR2A','autoFramePillCOR2A','autoFrameSelectCOR2A','autoPlayCOR2A','autoFilesCOR2A','autoBadgeCOR2A','autoSummaryCOR2A','autoMetaCOR2A','autoCandListCOR2A','autoPanelHI1A','autoViewerHI1A','autoCanvasHI1A','autoFramePillHI1A','autoFrameSelectHI1A','autoPlayHI1A','autoFilesHI1A','autoBadgeHI1A','autoSummaryHI1A','autoMetaHI1A','autoCandListHI1A'];
 const els = {};
 function reg(id, tag) { const e = makeEl(tag || 'div', id); els[id] = e; return e; }
 ids.forEach((id) => {
-  if (id === 'blinkCanvas' || id === 'autoCanvasC2' || id === 'autoCanvasC3') reg(id, 'canvas');
+  if (id === 'blinkCanvas' || id === 'autoCanvasC2' || id === 'autoCanvasC3' || id === 'autoCanvasCCOR1' || id === 'autoCanvasCCOR2' || id === 'autoCanvasCOR2A' || id === 'autoCanvasHI1A') reg(id, 'canvas');
   else reg(id, 'div');
 });
-['frameSelect', 'autoFrameSelectC2', 'autoFrameSelectC3'].forEach((id) => {
+['frameSelect', 'autoFrameSelectC2', 'autoFrameSelectC3', 'autoFrameSelectCCOR1', 'autoFrameSelectCCOR2', 'autoFrameSelectCOR2A', 'autoFrameSelectHI1A'].forEach((id) => {
   for (let f = 0; f < 3; f++) {
     const b = makeEl('button');
     b.className = 'seg-btn' + (f === 0 ? ' active' : '');
@@ -105,7 +105,7 @@ ids.forEach((id) => {
     els[id].appendChild(b);
   }
 });
-['C2', 'C3'].forEach((cam) => {
+['C2', 'C3', 'CCOR1', 'CCOR2', 'COR2A', 'HI1A'].forEach((cam) => {
   const b = makeEl('button');
   b.className = 'seg-btn' + (cam === 'C2' ? ' active' : '');
   b.dataset.cam = cam;
@@ -114,6 +114,10 @@ ids.forEach((id) => {
 els.autoWarning.hidden = true;
 els.autoViewerC2.hidden = true;
 els.autoViewerC3.hidden = true;
+els.autoViewerCCOR1.hidden = true;
+els.autoViewerCCOR2.hidden = true;
+els.autoViewerCOR2A.hidden = true;
+els.autoViewerHI1A.hidden = true;
 
 globalThis.__els = els;
 globalThis.__log = log;
@@ -154,10 +158,13 @@ function jsonRes(obj) { return { ok: true, status: 200, json: async () => obj, t
 globalThis.__analyzeCalls = [];
 globalThis.__manualNext = false;
 function makeResult(cam, manual) {
-  const score = manual ? 77.7 : (cam === 'C2' ? 91.1 : 88.8);
-  const grp = manual ? 'MANUAL-ONLY' : (cam === 'C2' ? 'Kreutz-C2' : 'Meyer-C3');
+  const scoreMap = { C2: 91.1, C3: 88.8, CCOR1: 92.2, CCOR2: 87.7, COR2A: 85.5, HI1A: 84.4 };
+  const grpMap = { C2: 'Kreutz-C2', C3: 'Meyer-C3', CCOR1: 'Kreutz-CCOR1', CCOR2: 'Kreutz-CCOR2', COR2A: 'Kreutz-COR2A', HI1A: 'Kreutz-HI1A' };
+  const score = manual ? 77.7 : (scoreMap[cam] || 80.0);
+  const grp = manual ? 'MANUAL-ONLY' : (grpMap[cam] || 'Group-x');
   return {
     ok: true,
+    camera: cam,
     candidates: [{
       score: score, cos_sun: 0.95, step_px: 10, speed_px_hr: 50, speed_plausibility: 1,
       pts_512: [[10, 10], [20, 20], [30, 30]],
@@ -169,6 +176,7 @@ function makeResult(cam, manual) {
     bg_stars: [{ pts_512: [[1, 1], [2, 2], [3, 3]] }, { pts_512: [[4, 4], [5, 5], [6, 6]] }],
     weak_candidates: [{ score: 55.5, speed_px_hr: 40, cos_sun: 0.8, predicted_group: 'weak-' + cam, pts_1024: [[1, 2], [3, 4], [5, 6]] }],
     weak_count: 1, rejected_speed_count: 3, candidate_cutoff: 70, reports_checked: 80,
+    known_reports_for_camera: (cam === 'C2' || cam === 'C3') ? 40 : 0,
     learned_count: 4409, model_info: { years_covered: '2000~2026' },
   };
 }
@@ -182,11 +190,28 @@ globalThis.fetch = function (url, opts) {
     const names = ['20261221_1006_c3_1024.jpg', '20261221_1018_c3_1024.jpg', '20261221_1030_c3_1024.jpg'];
     return Promise.resolve(jsonRes({ ok: true, camera: 'C3', latest_key: names.join('|'), files: names.map((n) => ({ name: n, image: 'api/latest_image?cam=c3&name=' + n })) }));
   }
+  if (url.indexOf('api/latest?cam=ccor1') === 0) {
+    const names = ['20261221_0230_ccor1_1024by960.jpg', '20261221_0245_ccor1_1024by960.jpg', '20261221_0300_ccor1_1024by960.jpg'];
+    return Promise.resolve(jsonRes({ ok: true, camera: 'CCOR1', latest_key: names.join('|'), files: names.map((n) => ({ name: n, image: 'api/latest_image?cam=ccor1&name=' + n, orig_w: 1204, orig_h: 1205 })) }));
+  }
+  if (url.indexOf('api/latest?cam=ccor2') === 0) {
+    const names = ['20261221_0215_ccor2_1024by960.jpg', '20261221_0230_ccor2_1024by960.jpg', '20261221_0245_ccor2_1024by960.jpg'];
+    return Promise.resolve(jsonRes({ ok: true, camera: 'CCOR2', latest_key: names.join('|'), files: names.map((n) => ({ name: n, image: 'api/latest_image?cam=ccor2&name=' + n, orig_w: 1204, orig_h: 1205 })) }));
+  }
+  if (url.indexOf('api/latest?cam=cor2a') === 0) {
+    const names = ['20261218_232330_dbc2A.png', '20261218_233830_dbc2A.png', '20261218_235330_dbc2A.png'];
+    return Promise.resolve(jsonRes({ ok: true, camera: 'COR2A', latest_key: names.join('|'), files: names.map((n) => ({ name: n, image: 'api/latest_image?cam=cor2a&name=' + n, orig_w: 1024, orig_h: 1024 })) }));
+  }
+  if (url.indexOf('api/latest?cam=hi1a') === 0) {
+    const names = ['20261218_220831_tbh1A.png', '20261218_224831_tbh1A.png', '20261218_232831_tbh1A.png'];
+    return Promise.resolve(jsonRes({ ok: true, camera: 'HI1A', latest_key: names.join('|'), files: names.map((n) => ({ name: n, image: 'api/latest_image?cam=hi1a&name=' + n, orig_w: 1024, orig_h: 1024 })) }));
+  }
+  if (url.indexOf('api/latest_image') === 0) return Promise.resolve({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
   if (url.indexOf('api/analyze') === 0) {
     const body = JSON.parse(opts.body);
     const manual = __manualNext;
     __manualNext = false;
-    __analyzeCalls.push({ cam: body.camera, orig_size: body.orig_size, manual: manual, images: body.images.length });
+    __analyzeCalls.push({ cam: body.camera, orig_size: body.orig_size, gap_min: body.gap_min, manual: manual, images: body.images.length });
     return Promise.resolve(jsonRes(makeResult(body.camera, manual)));
   }
   if (url.indexOf('api/reports') === 0) return Promise.resolve(jsonRes({ reports: [] }));
@@ -272,6 +297,30 @@ EPILOGUE = r"""
 
   setToggle('autoC3', false);
   check('warning hides when only one is ON', E.autoWarning.hidden === true);
+
+  // v13: CCOR-1 / CCOR-2 / STEREO-A COR2 / HI1 through the mini-app backend
+  check('camera selector offers 6 cameras', E.camGroup.querySelectorAll('.seg-btn').length === 6, String(E.camGroup.querySelectorAll('.seg-btn').length));
+  setToggle('autoCCOR1', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineCCOR1.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('CCOR1 auto finished (mini)', E.autoLineCCOR1.textContent.indexOf('분석 완료') >= 0, E.autoLineCCOR1.textContent);
+  check('CCOR1 panel lists its backend files + score 92.2', E.autoFilesCCOR1.innerHTML.indexOf('20261221_0300_ccor1_1024by960.jpg') >= 0 && E.autoCandListCCOR1.innerHTML.indexOf('92.2') >= 0 && E.autoCandListCCOR1.innerHTML.indexOf('87.7') < 0);
+  check('CCOR1 coordinates use backend orig 1204x1205', E.autoCandListCCOR1.innerHTML.indexOf('[CCOR1 1204×1205') >= 0, E.autoCandListCCOR1.innerHTML.slice(0, 160));
+  const acall1 = __analyzeCalls.filter((c) => c.cam === 'CCOR1')[0];
+  check('CCOR1 analyze call sends orig_size 1204 + gap_min 15', !!acall1 && acall1.orig_size === 1204 && acall1.gap_min === 15, JSON.stringify(acall1));
+  setToggle('autoCCOR2', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineCCOR2.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('CCOR2 panel lists its backend files + score 87.7', E.autoFilesCCOR2.innerHTML.indexOf('20261221_0245_ccor2_1024by960.jpg') >= 0 && E.autoCandListCCOR2.innerHTML.indexOf('87.7') >= 0);
+  check('2+ cameras ON shows the warning banner (v13)', E.autoWarning.hidden === false);
+  setToggle('autoCOR2A', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineCOR2A.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('COR2A auto finished (mini)', E.autoLineCOR2A.textContent.indexOf('분석 완료') >= 0 && E.autoFilesCOR2A.innerHTML.indexOf('20261218_235330_dbc2A.png') >= 0 && E.autoCandListCOR2A.innerHTML.indexOf('85.5') >= 0, E.autoLineCOR2A.textContent);
+  const acall2 = __analyzeCalls.filter((c) => c.cam === 'COR2A')[0];
+  check('COR2A analyze call sends orig_size 1024 + gap_min 15', !!acall2 && acall2.orig_size === 1024 && acall2.gap_min === 15, JSON.stringify(acall2));
+  setToggle('autoHI1A', true);
+  for (let i = 0; i < 400; i++) { if (E.autoLineHI1A.textContent.indexOf('분석 완료') >= 0) break; await Promise.resolve(); }
+  check('HI1A auto finished (mini)', E.autoLineHI1A.textContent.indexOf('분석 완료') >= 0 && E.autoFilesHI1A.innerHTML.indexOf('20261218_232831_tbh1A.png') >= 0 && E.autoCandListHI1A.innerHTML.indexOf('84.4') >= 0, E.autoLineHI1A.textContent);
+  const acall3 = __analyzeCalls.filter((c) => c.cam === 'HI1A')[0];
+  check('HI1A analyze call sends orig_size 1024 + gap_min 40', !!acall3 && acall3.orig_size === 1024 && acall3.gap_min === 40, JSON.stringify(acall3));
 
   globalThis.__results = results;
   if (results.some((r) => r.indexOf('FAIL') === 0)) throw new Error('mini-app auto independent smoke test failed');
