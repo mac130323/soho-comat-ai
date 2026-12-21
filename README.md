@@ -23,6 +23,8 @@
 | 시간 점프 가드 (v14) | 수동 업로드·일반 분석에서도 `gap12`/`gap23` 비율이 2.0을 넘거나 `gap_min`이 기준 간격의 2배를 넘으면 비정상 시간 점프로 간주해 `is_uniform_cadence: false`·`cadence_warning` 안내를 내려주고 점수에 ×0.75 감점을 적용합니다(71.6점 → 53.7점처럼 70점+ 확실 후보 승격에서 제외). 정상 간격(기존 10개 시나리오)은 영향받지 않습니다. |
 | 새 사진 알림음 (v15) | 자동모드(6개 카메라 모두: C2·C3·CCOR-1·CCOR-2·COR2-A·HI1-A)에서 새 3장 키(`latest_key`)를 받아 분석을 마쳤을 때, **70점 이상 확실 후보가 발견되면 기존 4음 발견 차임벨(`playDiscoveryChime`, C5-E5-G5-C6)만** 울리고 **두 소리가 겹치지 않게** 하며, 확실 후보가 없으면 **짧은 2음 새 사진 딩동(`playNewPhotoChime`, G5 783.99Hz → B5 987.77Hz, 사인파, 약 0.35초)**이 울립니다. `변화 없음 · 최신 3장 그대로`로 스킵될 때는 울리지 않습니다. 토글 `📸 새 사진 알림음`(`newPhotoSoundToggle`, 기본 ON, localStorage `sohoNewPhotoSound`), 테스트 버튼 `🔊 새 사진 소리`(`testPhotoChimeBtn`), 상태줄 `photoChimeLine`을 제공하며, 자동모드 토글을 켜거나 테스트 버튼을 누르면 `unlockDiscoveryAudio()`로 모바일 브라우저 오디오 잠금을 함께 풉니다. |
 | 동적 배경 별 필터 (v16) | `star_angle_deg == 0`인 카메라(CCOR1·CCOR2·COR2A·HI1A)에서 ① 약한 피크 패스(`max(PEAK_MIN_THR, 0.30×p99.9)`, 프레임당 최대 400피크)로 3프레임 피크를 매칭해 직선·등속 트랙을 모으고, 방향 15° 이내·속도 ±40%(또는 step 차이 2.5px 이내)가 겹치는 **3개 이상 공통 이동 벡터**를 지배 별 흐름 `star_flow`(방향·속도·dx·dy·step·support)로 판정합니다. ② 이 벡터와 일치하거나, CCOR-1처럼 `dx > 0`·스텝당 `|dy| <= 1.5px`·3~14px/h인 겉보기 수평 별 흐름이 별 무리 벡터와 20° 이내·속도 0.5~1.8배 이내이면 `is_star: true`·`is_star_drift: true`로 분류해 `bg_stars`/`filtered_stars`에 빼고 점수 ×0.30으로 확실 후보(70점+)에서 제외합니다. ③ 기존 C2/C3의 `star_angle_deg` 판별은 그대로 유지해 기존 10개 시나리오 점수는 변하지 않으며, Python(`app.py`)과 JS(`engine.js`)가 같은 `star_flow`·별 분류·점수를 냅니다. 실사례(2026-12-21 CCOR-1 05:15/05:30/05:45, 78점 수평 8px/h 후보)는 `star_flow` 0°·8px/h·support 4로 검출되어 `확실 후보 0개 · 배경별 1개`로 걸러지고, 같은 날 12-15 CCOR1 Kreutz 혜성(78.1점)·COR2A 혜성(74.8점)은 그대로 검출됩니다. |
+| 최근 12시간 발견 기록 (v17) | 수동 분석과 6개 카메라 자동모드에서 **70점 이상 확실 후보**(배경 별 제외)가 나오면 `localStorage` 키 `soho_comet_history_12h_v1`에 저장합니다. 저장 시각 `detectedAt` 기준 **12시간** 동안 유지되며 로드/렌더/저장 시 12시간이 지난 항목은 자동 제거됩니다. 같은 카메라 + 같은 3프레임(파일명 또는 프레임 시각 3개) + 평균 좌표 거리 8px 이내면 중복 추가하지 않고 더 높은 점수 등 최신 정보로 합칩니다. 상단 카드 `📜 최근 12시간 발견 기록 (70점+)`에는 최신순으로 카메라(`C2`, `CCOR-1` 등)·점수(`78.1점`)·예측 군(`Kreutz`)·발견 시각(KST `HH:MM:SS`)과 궤적 한 줄(`05:00 x=22.3, y=55.6 → 05:12 x=72.7, y=33.3 → 05:24 x=125.5, y=54.7`, UTC `HH:MM` + 원본 좌표 `pts_orig`, 파일명에 시각이 없으면 `1번·2번·3번` 폴백)을 보여 주고, 항목별 작은 `복사` 버튼(클립보드 복사 + `복사됨` 피드백)과 전체 `기록 비우기` 버튼을 제공합니다. |
+| 밀린 후보 검사 (v17) | 카메라별 마지막 분석 프레임(`lastFrameTimeMs`/`lastFile`)과 마지막 앱 확인 시각(`lastCheckedAt`)을 `localStorage` 키 `soho_comet_last_seen_v1`에 저장합니다. `📜 최근 12시간 발견 기록 (70점+)` 패널의 **`⏪ 밀린 후보 검사 시작`** 버튼(실행 중 `⏹️ 중지`)을 누르면 6개 카메라(`C2`·`C3`·`CCOR-1`·`CCOR-2`·`COR2-A`·`HI1-A`)의 최신 프레임 목록을 받아 마지막 확인 프레임 이후 첫 새 프레임의 **앞 2장을 겹친 연속 3장 슬라이딩 윈도우**를 만들고, 정상 간격(0.5~2.0 × 카메라 기준 간격)을 벗어나는 시간 점프 구간은 건너뜁니다. 저장된 기록이 없는 최초 방문은 안전하게 **최신 10프레임 구간**부터 검사합니다. 각 구간을 순서대로 분석하며 `C2 2/3 스캔 중 · 전체 2/11` 진행 텍스트와 진행 바, 카메라별 상태 행을 실시간 갱신하고, 70점 이상 확실 후보가 나오면 즉시 12시간 기록에 저장·목록 갱신·발견 알림음을 울립니다. 밀린 구간이 없는 카메라는 `최신 상태(밀린 구간 없음)`로 빠르게 스킵하고, 카메라 스캔이 성공적으로 끝나면 `last_seen`을 해당 카메라 최신 프레임 시각으로 갱신합니다. PWA는 `engine.js`를 직접 실행하고 Pickle 미니앱은 `/api/latest?backlog=1&since=...`, `/api/latest_image`, `/api/analyze`를 통해 동일하게 동작합니다. |
 
 ## 자동모드와 CORS
 
@@ -56,8 +58,8 @@ tools/make_icons.py 아이콘 생성 스크립트
 
 ## 버전 규칙
 
-- 화면 상단 헤더에 현재 버전 배지(`v16`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v16';` 상수를 그대로 따릅니다.
-- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v16` → `v17`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v16` → `soho-comet-ai-shell-v17`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
+- 화면 상단 헤더에 현재 버전 배지(`v17`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v17';` 상수를 그대로 따릅니다.
+- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v17` → `v18`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v17` → `soho-comet-ai-shell-v18`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
 - Pickle 미니앱 페이지(`SOHO 혜성 AI 탐색기`)도 같은 `APP_VERSION` 배지를 쓰며, 두 페이지와 `sw.js`의 버전 일치는 `tests/version_sync_harness.py`가 자동 검사합니다.
 
 ## 로컬에서 실행
@@ -90,11 +92,13 @@ python3 tests/time_jump_gap_harness.py  # ⏳ v14 정상 연속 3장 선택·시
 python3 tests/new_photo_chime_harness.py  # 📸 v15 새 사진 알림음·6개 카메라 자동모드 검사 (PWA)
 python3 tests/new_photo_chime_harness.py ../../mini-apps/soho-comet-ai/index.html  # 같은 테스트를 Pickle 미니앱 페이지에
 python3 tests/ccor1_star_drift_harness.py  # 🌠 v16 CCOR-1 실제 배경 별 차단·기존 10개 시나리오 유지·Python↔JS 별 분류 일치 검사
+python3 tests/discovery_history_12h_harness.py  # 📜 v17 12시간 발견 기록·자동 만료·중복 방지·복사/reload + ⏪ 밀린 후보 검사 (PWA)
+python3 tests/discovery_history_12h_harness.py ../../mini-apps/soho-comet-ai/index.html  # 같은 v17 하네스를 Pickle 미니앱 페이지에
 ```
 
 검증 결과: 10개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성, v13 CCOR1/CCOR2/COR2A/HI1A 실사진 3프레임) 모두 필드 단위 완전 일치
 (후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값·카메라 프로파일·v14 cadence 필드·v16 `is_star`/`filtered_stars`/`star_flow` 포함), `knownMatch`·`speedPlausibility`(6개 카메라 경계 스윕)·`parseReportsHtml` 단위 테스트 통과.
-Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 51/51·미니앱 43/43, 발견 알림음 하네스 PWA 65/65·미니앱 65/65, 약한 후보 토글 하네스 PWA 36/36·미니앱 34/34, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10, v14 시간 점프 가드 하네스 50/50, v15 새 사진 알림음 하네스 PWA 49/49·미니앱 49/49, v16 CCOR-1 동적 배경 별 필터 하네스 18/18 통과.
+Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 51/51·미니앱 43/43, 발견 알림음 하네스 PWA 65/65·미니앱 65/65, 약한 후보 토글 하네스 PWA 36/36·미니앱 34/34, 버전 동기화 하네스 12/12, 실시간 목록 캐시 우회 하네스 10/10, v14 시간 점프 가드 하네스 50/50, v15 새 사진 알림음 하네스 PWA 49/49·미니앱 49/49, v16 CCOR-1 동적 배경 별 필터 하네스 18/18, v17 12시간 발견 기록·밀린 후보 검사 하네스 PWA 43/43·미니앱 43/43 통과.
 
 ## 개인정보
 
