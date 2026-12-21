@@ -373,6 +373,43 @@
       box-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
     }
 
+    /* Discovery chime switch + test button */
+    .chime-label { color: #a5f3fc; }
+    .chime-label .switch input:checked + .slider-track {
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.45);
+    }
+    .chime-test-btn {
+      min-height: 44px;
+      padding: 0 13px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .chime-test-btn:active { transform: scale(0.97); opacity: 0.85; }
+    .chime-test-btn:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; }
+
+    .discovery-banner {
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(56, 189, 248, 0.18));
+      border: 1px solid rgba(250, 204, 21, 0.55);
+      color: #fef3c7;
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+      font-weight: 800;
+      line-height: 1.45;
+      animation: discoveryPulse 1.2s ease-in-out 2;
+    }
+    .discovery-banner[hidden] { display: none; }
+    @keyframes discoveryPulse {
+      0%, 100% { box-shadow: 0 0 0 rgba(250, 204, 21, 0); }
+      50% { box-shadow: 0 0 18px rgba(250, 204, 21, 0.55); }
+    }
+
     .auto-line {
       font-family: 'JetBrains Mono', monospace;
       font-size: 11px;
@@ -664,6 +701,7 @@
 
       <div class="auto-panel">
         <div class="auto-warning" id="autoWarning" hidden>⚡ C2·C3 동시 자동 감시 중 — 네트워크 사용량이 늘어나지만 C2와 C3 결과는 아래에 각각 따로 표시돼요!</div>
+        <div class="discovery-banner" id="discoveryBanner" hidden></div>
         <div class="auto-title">🤖 자동모드 · NASA 최신 3장 자동 불러오기·분석 (90~120초마다 새 사진 확인)</div>
         <div class="auto-toggles">
           <label class="switch-label">
@@ -678,10 +716,16 @@
             <span class="switch"><input type="checkbox" id="wakeLockToggle" /><span class="slider-track"></span></span>
             <span>☀️ 화면 안 꺼짐</span>
           </label>
+          <label class="switch-label chime-label">
+            <span class="switch"><input type="checkbox" id="discoverySoundToggle" checked /><span class="slider-track"></span></span>
+            <span>🔔 발견 알림음</span>
+          </label>
+          <button class="chime-test-btn" id="testChimeBtn" type="button">🔊 소리 테스트</button>
         </div>
         <div class="auto-line" id="autoLineC2">C2 자동모드: 꺼짐</div>
         <div class="auto-line" id="autoLineC3">C3 자동모드: 꺼짐</div>
         <div class="auto-line" id="wakeLine">☀️ 화면 안 꺼짐: 꺼짐</div>
+        <div class="auto-line" id="chimeLine">🔔 발견 알림음: 켜짐 · 70점 이상 확실 후보를 찾으면 알려줘요</div>
       </div>
 
       <div class="btn-row">
@@ -1395,9 +1439,17 @@
         st.status = `분석 중… (${cam} 자체 결과 패널에 표시)`;
         renderAutoUI(cam);
         const data = await runAutoAnalysis(cam);
+        const cutoff = data.candidate_cutoff || 70;
+        const confirmed = (data.candidates || []).filter((c) => (Number(c.score) || 0) >= cutoff);
+        const bgCount = (data.bg_stars || []).length;
         st.lastKey = key;
         st.lastCheck = new Date();
-        st.status = `분석 완료 · 확실 후보 ${(data.candidates || []).length}개 · 배경별 ${(data.bg_stars || []).length}개`;
+        if (confirmed.length > 0) {
+          announceDiscovery(cam, data, confirmed);
+          st.status = `분석 완료 · 🔔 혜성 의심 후보 발견! 확실 후보 ${confirmed.length}개 · 배경별 ${bgCount}개`;
+        } else {
+          st.status = `분석 완료 · 확실 후보 0개 · 배경별 ${bgCount}개`;
+        }
         renderAutoUI(cam);
       } catch (err) {
         st.status = '확인 실패: ' + (err && err.message ? err.message : String(err));
@@ -1420,6 +1472,7 @@
         const st = AUTO_STATE[cam];
         st.on = el.checked;
         if (st.on) {
+          unlockDiscoveryAudio(); // user gesture: unlock audio for later auto discoveries
           st.status = '자동모드 켜짐 · 첫 확인 준비 중…';
           renderAutoUI(cam);
           enqueueAuto(cam);
@@ -1440,6 +1493,141 @@
     setupAutoToggle('C3', 'autoC3');
     renderAutoUI('C2');
     renderAutoUI('C3');
+
+    // ------------------------------------------------------------------
+    // 🔔 발견 알림음 (Web Audio API, no audio files)
+    // A clear 4-note cosmic chime (C5-E5-G5-C6) plays once when auto mode
+    // analyzes new frames and finds a confirmed (>=70 point) comet candidate.
+    // AudioContext is created lazily and unlocked on user gestures so browser
+    // autoplay policies do not block later automatic chimes.
+    // ------------------------------------------------------------------
+    let discoveryAudioCtx = null;
+    let discoverySoundEnabled = true;
+    let chimeNote = '';
+    const discoverySoundToggle = document.getElementById('discoverySoundToggle');
+    const testChimeBtn = document.getElementById('testChimeBtn');
+    const discoveryBanner = document.getElementById('discoveryBanner');
+    const chimeLine = document.getElementById('chimeLine');
+
+    function getDiscoveryAudioContext() {
+      const AC = (typeof AudioContext !== 'undefined' && AudioContext)
+        ? AudioContext
+        : ((typeof webkitAudioContext !== 'undefined' && webkitAudioContext) ? webkitAudioContext : null);
+      if (!AC) return null;
+      if (!discoveryAudioCtx) {
+        try { discoveryAudioCtx = new AC(); } catch (e) { discoveryAudioCtx = null; }
+      }
+      return discoveryAudioCtx;
+    }
+
+    function unlockDiscoveryAudio() {
+      const ctx = getDiscoveryAudioContext();
+      if (!ctx) return null;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) { /* ignore resume failure */ }
+      }
+      return ctx;
+    }
+
+    function playDiscoveryChime() {
+      const ctx = getDiscoveryAudioContext();
+      if (!ctx) return false;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        try {
+          const p = ctx.resume();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) { /* ignore resume failure */ }
+      }
+      try {
+        const now = (ctx.currentTime || 0) + 0.03;
+        const master = ctx.createGain();
+        master.gain.value = 0.9;
+        master.connect(ctx.destination);
+        const notes = [
+          { f: 523.25, t: 0.00, dur: 0.80, gain: 0.12 }, // C5
+          { f: 659.25, t: 0.13, dur: 0.80, gain: 0.12 }, // E5
+          { f: 783.99, t: 0.26, dur: 0.85, gain: 0.13 }, // G5
+          { f: 1046.50, t: 0.40, dur: 1.25, gain: 0.16 } // C6
+        ];
+        notes.forEach((n, i) => {
+          // Warm fundamental (sine; the final bell note uses triangle for a soft glow)
+          const osc = ctx.createOscillator();
+          osc.type = i === notes.length - 1 ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(n.f, now + n.t);
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.0001, now + n.t);
+          gain.gain.exponentialRampToValueAtTime(n.gain, now + n.t + 0.018);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+          osc.connect(gain);
+          gain.connect(master);
+          osc.start(now + n.t);
+          osc.stop(now + n.t + n.dur + 0.05);
+          // Quiet octave shimmer (sine) for a starry chime tail
+          const over = ctx.createOscillator();
+          over.type = 'sine';
+          over.frequency.setValueAtTime(n.f * 2, now + n.t);
+          const og = ctx.createGain();
+          og.gain.setValueAtTime(0.0001, now + n.t);
+          og.gain.exponentialRampToValueAtTime(0.03, now + n.t + 0.012);
+          og.gain.exponentialRampToValueAtTime(0.0001, now + n.t + 0.42);
+          over.connect(og);
+          og.connect(master);
+          over.start(now + n.t);
+          over.stop(now + n.t + 0.47);
+        });
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function renderChimeUI(note) {
+      if (note !== undefined) chimeNote = note;
+      if (!chimeLine) return;
+      const stateTxt = discoverySoundEnabled ? '켜짐' : '꺼짐';
+      const tail = chimeNote || '70점 이상 확실 후보를 찾으면 알려줘요';
+      chimeLine.textContent = `🔔 발견 알림음: ${stateTxt} · ${tail}`;
+      chimeLine.classList.toggle('on', discoverySoundEnabled);
+    }
+
+    function announceDiscovery(cam, data, confirmed) {
+      const list = confirmed || ((data && data.candidates) || []);
+      const best = list.reduce((m, c) => Math.max(m, Number(c.score) || 0), 0);
+      const nowTxt = fmtClock(new Date());
+      const bannerTxt = `🔔 혜성 의심 후보 발견! · ${cam} 확실 후보 ${list.length}개 · 최고 AI 점수 ${best}점 · ${nowTxt}`;
+      if (discoveryBanner) {
+        discoveryBanner.textContent = bannerTxt;
+        discoveryBanner.hidden = false;
+      }
+      renderChimeUI(`🔔 혜성 의심 후보 발견! (${cam} ${list.length}개 · 최고 ${best}점)`);
+      if (discoverySoundEnabled) {
+        unlockDiscoveryAudio();
+        playDiscoveryChime();
+      }
+      return bannerTxt;
+    }
+
+    if (discoverySoundToggle) {
+      discoverySoundToggle.checked = true; // default ON (matches checked in markup)
+      discoverySoundToggle.addEventListener('change', () => {
+        discoverySoundEnabled = discoverySoundToggle.checked;
+        if (discoverySoundEnabled) unlockDiscoveryAudio();
+        renderChimeUI();
+      });
+    }
+    if (testChimeBtn) {
+      testChimeBtn.addEventListener('click', () => {
+        unlockDiscoveryAudio();
+        const ok = playDiscoveryChime();
+        renderChimeUI(ok
+          ? '🔊 소리 테스트 재생! 70점 이상 확실 후보가 발견되면 이 소리가 울려요'
+          : '이 브라우저에서는 소리를 재생할 수 없어요 (Web Audio 미지원)');
+      });
+    }
+    renderChimeUI();
 
     // ------------------------------------------------------------------
     // ☀️ 화면 안 꺼짐 (Screen Wake Lock API)
