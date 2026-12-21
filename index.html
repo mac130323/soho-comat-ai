@@ -78,6 +78,7 @@
       letter-spacing: 0.3px;
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 8px;
     }
 
@@ -89,6 +90,18 @@
       border-radius: 6px;
       background: linear-gradient(135deg, #ff5a1f, #f59e0b);
       color: #fff;
+    }
+
+    .ver-badge {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 7px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      letter-spacing: 0.3px;
     }
 
     .sub-txt {
@@ -720,7 +733,7 @@
   <main class="app">
     <header class="header">
       <div class="title-wrap">
-        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span></h1>
+        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v11</span></h1>
         <div class="sub-txt">연속 3장 분석(약 12분 간격 기준) · 1024 좌표 추출 · 기등록 혜성 자동 대조</div>
         <div class="learned-pill" id="learnedBadge">🧠 실제 혜성 학습 정보 불러오는 중...</div>
         <div class="learned-detail" id="learnedDetail"></div>
@@ -906,6 +919,13 @@
 
   <script src="engine.js"></script>
   <script>
+    // 화면 버전 — 업데이트할 때마다 이 상수와 sw.js CACHE_NAME을 1씩 함께 올립니다.
+    const APP_VERSION = 'v11';
+    (function syncAppVersionBadge() {
+      const badge = document.getElementById('appVersionBadge');
+      if (badge) badge.textContent = APP_VERSION;
+    })();
+
     // Auto-update NASA SOHO folder links to current UTC date
     (function updateSohoLinks() {
       const d = new Date();

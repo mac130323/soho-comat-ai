@@ -40,6 +40,12 @@ tests/              JS↔Python 동등성 검증 스크립트와 픽스처
 tools/make_icons.py 아이콘 생성 스크립트
 ```
 
+## 버전 규칙
+
+- 화면 상단 헤더에 현재 버전 배지(`v11`)가 표시됩니다. 배지 문구는 `index.html`의 `const APP_VERSION = 'v11';` 상수를 그대로 따릅니다.
+- 앱을 업데이트할 때마다 `index.html`의 `APP_VERSION`(`v11` → `v12`)과 `sw.js`의 `CACHE_NAME`(`soho-comet-ai-shell-v11` → `soho-comet-ai-shell-v12`)을 **1씩 함께** 올립니다. 두 값이 어긋나면 서비스워커가 새 앱 셸을 받지 못하거나 화면에 옛 버전이 남습니다.
+- Pickle 미니앱 페이지(`SOHO 혜성 AI 탐색기`)도 같은 `APP_VERSION` 배지를 쓰며, 두 페이지와 `sw.js`의 버전 일치는 `tests/version_sync_harness.py`가 자동 검사합니다.
+
 ## 로컬에서 실행
 
 ```bash
@@ -64,11 +70,12 @@ python3 tests/discovery_chime_harness.py  # 🔔 발견 알림음·배너·오�
 python3 tests/discovery_chime_harness.py ../../mini-apps/soho-comet-ai/index.html  # 같은 테스트를 Pickle 미니앱 페이지에
 python3 tests/weak_toggle_harness.py  # 🔽 약한 후보 펼치기·접기 토글 테스트 (PWA)
 python3 tests/weak_toggle_harness.py ../../mini-apps/soho-comet-ai/index.html  # 같은 테스트를 Pickle 미니앱 페이지에
+python3 tests/version_sync_harness.py  # 🏷️ 화면 버전 배지·APP_VERSION·sw.js CACHE_NAME 일치 검사 (PWA+미니앱)
 ```
 
 검증 결과: 6개 시나리오(C2/C3 실사진, 간격 넓은 C2/C3, 합성 C2/C3 혜성) 모두 필드 단위 완전 일치
 (후보 점수·좌표·혜성군·형태 유사도·기등록 대조·임계값 포함), `knownMatch`·`speedPlausibility`·`parseReportsHtml` 단위 테스트 통과.
-Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 30/30·미니앱 28/28, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33 통과.
+Wake Lock 하네스 15/15, 자동모드 독립 패널 하네스 PWA 30/30·미니앱 28/28, 발견 알림음 하네스 PWA 38/38·미니앱 38/38, 약한 후보 토글 하네스 PWA 35/35·미니앱 33/33, 버전 동기화 하네스 12/12 통과.
 
 ## 개인정보
 
