@@ -871,7 +871,7 @@
   <main class="app">
     <header class="header">
       <div class="title-wrap">
-        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v19</span></h1>
+        <h1>SOHO 혜성 AI 탐색기 <span class="badge-ai">CV AI</span> <span class="ver-badge" id="appVersionBadge" title="현재 화면 버전">v20</span></h1>
         <div class="sub-txt">6개 카메라 연속 3장 분석 (LASCO C2·C3 · CCOR-1·2 · STEREO-A COR2·HI1) · 1024 좌표 추출 · 기등록 혜성 대조</div>
         <div class="learned-pill" id="learnedBadge">🧠 실제 혜성 학습 정보 불러오는 중...</div>
         <div class="learned-detail" id="learnedDetail"></div>
@@ -1233,7 +1233,7 @@
   <script src="engine.js"></script>
   <script>
     // 화면 버전 — 업데이트할 때마다 이 상수와 sw.js CACHE_NAME을 1씩 함께 올립니다.
-    const APP_VERSION = 'v19';
+    const APP_VERSION = 'v20';
     (function syncAppVersionBadge() {
       const badge = document.getElementById('appVersionBadge');
       if (badge) badge.textContent = APP_VERSION;
@@ -1684,6 +1684,29 @@
       { make: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(bustUrlCache(u)), timeout: 7000 },
       { make: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(bustUrlCache(u)), timeout: 7000 }
     ];
+    // v20: SECCHI (secchi.nrl.navy.mil) listing routes.
+    // - NRL sends no CORS header (2026-12-22 확인: Access-Control-Allow-Origin 없음) and its direct
+    //   fetch can hang (v19 실측 15초 타임아웃) -> r.jina.ai first with a long 30s timeout, direct only
+    //   as a short 3s cheap probe instead of burning 5s on every call.
+    // - r.jina.ai sometimes times out on the HI folder (v19 실측 15초) -> one retry (25s) with a fresh
+    //   cache-buster after the relays.
+    const SECCHI_DIR_SOURCES = [
+      { gate: 'jina', make: (u) => jinaLiveUrl(u), timeout: 30000, headers: { 'X-No-Cache': 'true' } },
+      { make: (u) => u, timeout: 3000 },
+      { make: (u) => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(bustUrlCache(u)), timeout: 7000 },
+      { make: (u) => 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(bustUrlCache(u)), timeout: 7000 },
+      { gate: 'jina', make: (u) => jinaLiveUrl(u), timeout: 25000, headers: { 'X-No-Cache': 'true' } }
+    ];
+    function dirSourcesFor(url) {
+      return /^https?:\/\/secchi\.nrl\.navy\.mil/i.test(String(url || '')) ? SECCHI_DIR_SOURCES : DIR_SOURCES;
+    }
+    // r.jina.ai 요청은 한 번에 하나씩 직렬로 보내 동시 부하를 막는다 (빠른 응답이면 영향 없음).
+    let __jinaFetchQueue = Promise.resolve();
+    function queueJinaFetch(task) {
+      const run = __jinaFetchQueue.then(task, task);
+      __jinaFetchQueue = run.then(() => undefined, () => undefined);
+      return run;
+    }
     // JPEG binary routes: direct -> weserv/wsrv image CDN (CORS *) -> public relays
     const IMG_SOURCES = [
       { make: (u) => u, timeout: 15000 },
@@ -1848,18 +1871,66 @@
     const SWPC_PRODUCTS = 'https://services.swpc.noaa.gov/products/';
     const SECCHI_BASE = 'https://secchi.nrl.navy.mil/png/a';
     const SECCHI_DIR = { COR2A: ['cor2', 'dbc2A'], HI1A: ['hi', 'tbh1A'] };
+    // v20: SECCHI listing resilience
+    // - fetchDirText() validates each response (validate callback) so a proxy error page / empty HTML
+    //   is not mistaken for a real directory listing; a rejected route moves on to the next source.
+    // - Year-folder days are cached in localStorage (24h TTL) as a fallback for a network timeout.
+    const SECCHI_DAY_CACHE_KEY = 'soho_comet_secchi_days_v1';
+    const SECCHI_DAY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    const SECCHI_MEM_TTL_MS = 5 * 60 * 1000;
+    const SECCHI_FALLBACK_RETRY_MS = 60 * 1000;
+    const SECCHI_DELAY_MESSAGE = 'SECCHI 서버 응답 지연(잠시 후 재시도)';
+    const SECCHI_FALLBACK_NOTICE = 'SECCHI 서버 지연 · 저장된 날짜 목록으로 계속';
+    const SECCHI_NO_IMAGES_MESSAGE = 'SECCHI 목록에 사진이 없습니다';
     const __secchiDay = {};
+    const __secchiNotice = {};
 
-    async function fetchDirText(url) {
-      for (const src of DIR_SOURCES) {
+    function secchiReadDayCache() {
+      try {
+        if (typeof localStorage === 'undefined' || !localStorage) return {};
+        const raw = localStorage.getItem(SECCHI_DAY_CACHE_KEY);
+        if (!raw) return {};
+        const obj = JSON.parse(raw);
+        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+      } catch (e) { return {}; }
+    }
+    function secchiWriteDayCache(cam, days, yearsKey) {
+      try {
+        if (typeof localStorage === 'undefined' || !localStorage) return;
+        const all = secchiReadDayCache();
+        all[cam] = { days: days.slice(), yearsKey: yearsKey, at: Date.now() };
+        localStorage.setItem(SECCHI_DAY_CACHE_KEY, JSON.stringify(all));
+      } catch (e) { /* ignore */ }
+    }
+    function secchiNoticeFor(cam) {
+      return __secchiNotice[cam] || '';
+    }
+    function secchiNoticeTail(cam) {
+      const n = secchiNoticeFor(cam);
+      return n ? ` · ⚠️ ${n}` : '';
+    }
+
+    async function fetchDirText(url, opts) {
+      const o = opts || {};
+      const validate = (typeof o.validate === 'function') ? o.validate : null;
+      const sources = Array.isArray(o.sources) ? o.sources : dirSourcesFor(url);
+      const budgetMs = (o.budgetMs && o.budgetMs > 0) ? o.budgetMs : 75000;
+      const startedAt = Date.now();
+      for (const src of sources) {
+        const remain = budgetMs - (Date.now() - startedAt);
+        if (remain <= 800) break;
+        const timeout = Math.max(1000, Math.min(src.timeout, remain));
         try {
-          const res = await fetchWithTimeout(src.make(url), src.timeout, src.headers);
-          if (!res.ok) continue;
+          const run = () => fetchWithTimeout(src.make(url), timeout, src.headers);
+          const res = (src.gate === 'jina') ? await queueJinaFetch(run) : await run();
+          if (!res || !res.ok) continue;
           const text = await res.text();
-          if (text && text.length > 20) return text;
+          if (!text || text.length <= 20) continue;
+          if (validate && !validate(text)) continue; // proxy error page / empty page -> next route
+          return text;
         } catch (e) { /* try the next route */ }
       }
-      throw new Error('폴더 목록을 불러오지 못했습니다');
+      throw new Error(o.errorMessage || '폴더 목록을 불러오지 못했습니다');
     }
 
     async function fetchLatestSwpcNames(cam) {
@@ -1871,27 +1942,89 @@
       return Array.from(new Set(names)).sort();
     }
 
+    // v20: shared SECCHI day-list helper used by BOTH fetchSecchiLatestNames and fetchSecchiBacklogNames.
+    // - Year folder listing must contain a YYYYMMDD/ date entry (validate) or the route is rejected.
+    // - On success the day list is saved to localStorage (24h TTL).
+    // - On network failure the last saved list is used as fallback and a notice is recorded.
+    function secchiYearListingValidate(text) {
+      return /\d{8}(?=\/)/.test(String(text || ''));
+    }
+    async function fetchSecchiDaysList(cam, years) {
+      const dir = SECCHI_DIR[cam][0];
+      const yearsKey = years.join(',');
+      const nowMs = Date.now();
+      const cache = __secchiDay[cam];
+      if (cache && cache.yearsKey === yearsKey) {
+        if (nowMs - cache.at < SECCHI_MEM_TTL_MS) {
+          delete __secchiNotice[cam];
+          return cache.days;
+        }
+        if (cache.fallbackAt && (nowMs - cache.fallbackAt) < SECCHI_FALLBACK_RETRY_MS) {
+          __secchiNotice[cam] = SECCHI_FALLBACK_NOTICE;
+          return cache.days;
+        }
+      }
+      const all = [];
+      for (const yr of years) {
+        try {
+          const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${yr}/`, {
+            validate: secchiYearListingValidate,
+            errorMessage: SECCHI_DELAY_MESSAGE
+          });
+          (yearText.match(/\d{8}(?=\/)/g) || []).forEach((d) => all.push(d));
+        } catch (e) { /* try the next year */ }
+      }
+      const days = Array.from(new Set(all)).sort();
+      if (days.length) {
+        __secchiDay[cam] = { days: days, at: Date.now(), yearsKey: yearsKey };
+        secchiWriteDayCache(cam, days, yearsKey);
+        delete __secchiNotice[cam];
+        return days;
+      }
+      // Network failure or invalid listing: fall back to the last successful list (24h TTL).
+      const saved = secchiReadDayCache()[cam];
+      const savedDays = (saved && Array.isArray(saved.days))
+        ? Array.from(new Set(saved.days.map((d) => String(d)).filter((d) => /^\d{8}$/.test(d)))).sort()
+        : [];
+      const savedAt = (saved && Number.isFinite(Number(saved.at))) ? Number(saved.at) : 0;
+      if (savedDays.length && (nowMs - savedAt) <= SECCHI_DAY_CACHE_TTL_MS) {
+        __secchiDay[cam] = { days: savedDays, at: 0, yearsKey: yearsKey, fallbackAt: nowMs };
+        __secchiNotice[cam] = SECCHI_FALLBACK_NOTICE;
+        return savedDays;
+      }
+      delete __secchiNotice[cam];
+      throw new Error(SECCHI_DELAY_MESSAGE);
+    }
+
+    async function fetchSecchiDayNames(dir, code, day) {
+      const rx = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png', 'g');
+      const rxTest = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png');
+      const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${day.slice(0, 4)}/${day}/1024/`, {
+        validate: (t) => rxTest.test(String(t || '')) || /Index of/i.test(String(t || '')),
+        errorMessage: SECCHI_DELAY_MESSAGE,
+        budgetMs: 30000
+      });
+      return Array.from(new Set(listText.match(rx) || [])).sort();
+    }
+
     async function fetchSecchiLatestNames(cam) {
       const dir = SECCHI_DIR[cam][0], code = SECCHI_DIR[cam][1];
       const year = new Date().getUTCFullYear();
-      let days = null;
-      const cache = __secchiDay[cam];
-      if (cache && Date.now() - cache.at < 300000) days = cache.days;
-      if (!days) {
-        const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/`);
-        days = Array.from(new Set(yearText.match(/\d{8}(?=\/)/g) || [])).sort();
-        if (!days.length) throw new Error('SECCHI 연도 폴더에 날짜가 없습니다');
-        __secchiDay[cam] = { days: days, at: Date.now() };
-      }
-      const rx = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png', 'g');
+      const days = await fetchSecchiDaysList(cam, [year]);
       let pool = [];
+      let okFolders = 0, failedFolders = 0;
       for (const day of days.slice(-3).reverse()) {
-        const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${year}/${day}/1024/`);
-        const dayNames = Array.from(new Set(listText.match(rx) || [])).sort();
-        pool = dayNames.concat(pool); // earlier day first
-        if (pickConsecutive3(pool, cam).status !== 'waiting') break;
+        try {
+          const dayNames = await fetchSecchiDayNames(dir, code, day);
+          okFolders++;
+          pool = dayNames.concat(pool); // earlier day first
+          if (pickConsecutive3(pool, cam).status !== 'waiting') break;
+        } catch (e) { failedFolders++; }
       }
-      if (!pool.length) throw new Error('SECCHI 목록에 사진이 없습니다');
+      if (!pool.length) {
+        if (failedFolders > 0 && okFolders === 0) throw new Error(SECCHI_DELAY_MESSAGE);
+        throw new Error(SECCHI_NO_IMAGES_MESSAGE);
+      }
       return pool;
     }
 
@@ -2032,11 +2165,14 @@
       renderAutoUI(cam);
       try {
         const allNames = await latestNamesFor(cam);
+        // v20: if the SECCHI year folder timed out and the saved localStorage day list was used,
+        // say so on the status line instead of hiding it.
+        const secNoticeTail = (cam === 'COR2A' || cam === 'HI1A') ? secchiNoticeTail(cam) : '';
         // v14: only a NORMAL consecutive triple (each pair within 0.5..2.0 x nominal gap) is analyzed.
         const picked = pickConsecutive3(allNames, cam);
         st.gapNotice = picked.status === 'gap_jump' ? picked.message : '';
         if (!picked.ok) {
-          st.status = picked.message || WAITING_MESSAGE;
+          st.status = (picked.message || WAITING_MESSAGE) + secNoticeTail;
           updateCameraLastSeen(cam, { checkedAt: Date.now() });
           renderAutoUI(cam);
           return;
@@ -2044,7 +2180,7 @@
         const names = picked.files;
         const key = names.join('|');
         if (key === st.lastKey) {
-          st.status = '변화 없음 · 최신 3장 그대로 (재분석 생략)' + (st.gapNotice ? ` · ${st.gapNotice}` : '');
+          st.status = '변화 없음 · 최신 3장 그대로 (재분석 생략)' + (st.gapNotice ? ` · ${st.gapNotice}` : '') + secNoticeTail;
           updateCameraLastSeen(cam, { checkedAt: Date.now() });
           renderAutoUI(cam);
           return;
@@ -2081,7 +2217,7 @@
         const bgCount = (data.bg_stars || []).length;
         st.lastKey = key;
         st.lastCheck = new Date();
-        const gapTail = st.gapNotice ? ` · ${st.gapNotice}` : '';
+        const gapTail = (st.gapNotice ? ` · ${st.gapNotice}` : '') + secNoticeTail;
         if (confirmed.length > 0) {
           // v15: a confirmed (>=70) discovery plays ONLY the 4-note discovery chime (never overlapped).
           announceDiscovery(cam, data, confirmed);
@@ -3019,36 +3155,26 @@
       const years = [now.getUTCFullYear()];
       const startDay = new Date(now.getTime() - BACKLOG_WINDOW_MS);
       if (startDay.getUTCFullYear() !== years[0]) years.push(startDay.getUTCFullYear());
-      const yearsKey = years.join(',');
-      let days = null;
-      const cache = __secchiDay[cam];
-      if (cache && cache.yearsKey === yearsKey && Date.now() - cache.at < 300000) days = cache.days;
-      if (!days) {
-        const all = [];
-        for (const yr of years) {
-          try {
-            const yearText = await fetchDirText(`${SECCHI_BASE}/${dir}/${yr}/`);
-            all.push(...(yearText.match(/\d{8}(?=\/)/g) || []));
-          } catch (e) { /* try next year */ }
-        }
-        days = Array.from(new Set(all)).sort();
-        if (!days.length) throw new Error('SECCHI 연도 폴더에 날짜가 없습니다');
-        __secchiDay[cam] = { days: days, at: Date.now(), yearsKey: yearsKey };
-      }
+      // v20: same shared helper as fetchSecchiLatestNames (validated listing + localStorage fallback)
+      const days = await fetchSecchiDaysList(cam, years);
       const todayYmd = utcYmd(now);
       const daysUntilToday = days.filter((d) => d <= todayYmd);
       // v19: SECCHI는 업로드가 며칠 늦을 수 있어(최신 게시일 기준) 최근 3개 날짜 폴더가 24시간 창을 덮는다
       const selected = daysUntilToday.slice(-3);
       if (!selected.length) throw new Error('SECCHI 날짜 폴더가 없습니다');
-      const rx = new RegExp('\\d{8}_\\d{6}_' + code + '\\.png', 'g');
       let names = [];
+      let okFolders = 0, failedFolders = 0;
       for (const day of selected) {
         try {
-          const listText = await fetchDirText(`${SECCHI_BASE}/${dir}/${day.slice(0, 4)}/${day}/1024/`);
-          names = names.concat(Array.from(new Set(listText.match(rx) || [])));
-        } catch (e) { /* try next day */ }
+          const dayNames = await fetchSecchiDayNames(dir, code, day);
+          okFolders++;
+          names = names.concat(dayNames);
+        } catch (e) { failedFolders++; /* try next day */ }
       }
-      if (!names.length) throw new Error('SECCHI 목록에 사진이 없습니다');
+      if (!names.length) {
+        if (failedFolders > 0 && okFolders === 0) throw new Error(SECCHI_DELAY_MESSAGE);
+        throw new Error(SECCHI_NO_IMAGES_MESSAGE);
+      }
       return Array.from(new Set(names)).sort();
     }
 
@@ -3128,6 +3254,8 @@
           const entry = { cam, lastSeen, windows: [], skipped_gap: 0, latest: null, error: null };
           try {
             const names = await backlogFetchNames(cam, lastSeen, forceFull);
+            entry.secchiNotice = (cam === 'COR2A' || cam === 'HI1A') ? secchiNoticeFor(cam) : '';
+            const noticeTail = entry.secchiNotice ? ` · ⚠️ ${entry.secchiNotice}` : '';
             const w = buildBacklogWindows(cam, names, lastSeen, { full: forceFull, nowMs: nowMs });
             entry.windows = w.windows;
             entry.skipped_gap = w.skipped_gap;
@@ -3136,9 +3264,9 @@
               entry.noBacklog = true;
               noBacklogCount++;
               const gapNote = w.skipped_gap ? ` · 비정상 간격 ${w.skipped_gap}구간 제외` : '';
-              setBacklogCamRow(cam, `최신 상태(밀린 구간 없음)${gapNote}`, 'skip');
+              setBacklogCamRow(cam, `최신 상태(밀린 구간 없음)${gapNote}${noticeTail}`, 'skip');
             } else {
-              setBacklogCamRow(cam, `${entry.windows.length}개 구간 대기 (최대 24시간)`, 'scanning');
+              setBacklogCamRow(cam, `${entry.windows.length}개 구간 대기 (최대 24시간)${noticeTail}`, 'scanning');
             }
           } catch (e) {
             entry.error = (e && e.message) ? e.message : String(e);
@@ -3213,8 +3341,9 @@
                 updateCameraLastSeen(e.cam, { file: e.latest.name, frameTimeMs: e.latest.t, checkedAt: Date.now() });
               }
               const gapNote = e.skipped_gap ? ` · 시간점프 ${e.skipped_gap}구간 제외` : '';
+              const noticeTail = e.secchiNotice ? ` · ⚠️ ${e.secchiNotice}` : '';
               setBacklogCamRow(e.cam,
-                `완료 · ${e.windows.length}개 검사${camFound ? ` · ✨ ${camFound}개 발견` : ''}${gapNote}`,
+                `완료 · ${e.windows.length}개 검사${camFound ? ` · ✨ ${camFound}개 발견` : ''}${gapNote}${noticeTail}`,
                 camFound ? 'found' : 'done');
             } else {
               setBacklogCamRow(e.cam, `일부 실패 · last_seen 유지 (${e.windows.length - camErrors}/${e.windows.length} 성공)`, 'error');
