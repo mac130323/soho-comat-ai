@@ -14,7 +14,8 @@ Covers the 2026-12-22 v19 real-use bug where `밀린 후보 검사` showed
     - localStorage day cache key + 24h TTL, SECCHI_DELAY_MESSAGE, fallback notice
     - no obsolete 'SECCHI 연도 폴더에 날짜가 없습니다' error remains
     - mini-app page receives backend `notice`, v20 version strings
-    - backend app.py: generous timeout + 1 retry, 24h day cache fallback + notice
+    - backend app.py: 4s timeout + 1 retry within an 8s budget (fits the mini-app 10s request
+      limit), 24h DATA_DIR day cache fallback + notice
 
   PWA runtime (QuickJS mocked DOM/fetch/clock/localStorage):
     - proxy error HTML (>20 chars, no YYYYMMDD/ date) is rejected route by route; a valid
@@ -37,16 +38,20 @@ Covers the 2026-12-22 v19 real-use bug where `밀린 후보 검사` showed
 
   Mini-app backend (app.py, requests mocked, Flask test client):
     - no cache + SECCHI timeouts -> ok=False with 'SECCHI 서버 응답 지연(잠시 후 재시도)'
-      and each year listing is retried once
-    - success caches the day list; after 5 min with year timeout the cached list is used
-      and the response carries the fallback notice
+      and each year listing is retried once; per-attempt timeout <= 4s and budget <= 8s
+    - success caches the day list in DATA_DIR/secchi_days_cache.json and returns no notice
+    - after a year timeout the 24h saved list is used and the response carries the fallback notice
+    - a saved list older than 24h TTL is not used -> delay error
+    - day folder timeouts with year listing ok -> delay error
 
 Usage: python3 tests/v20_secchi_resilience_harness.py
 """
 import importlib.util
 import json
+import os
 import re
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from quickjs import Context
@@ -455,6 +460,22 @@ def run_backend_checks():
     spec = importlib.util.spec_from_file_location("soho_mini_app_v20_harness", APP_PY)
     backend = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(backend)
+    # v20 backend persists the SECCHI fallback day list in DATA_DIR; keep it in a temp dir here
+    cache_path = os.path.join(tempfile.mkdtemp(prefix="soho_v20_harness_"), "secchi_days_cache.json")
+    backend.SECCHI_CACHE_FILE = cache_path
+
+    def read_cache_file():
+        try:
+            with open(cache_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            return {}
+
+    def clear_cache_file():
+        try:
+            os.remove(cache_path)
+        except OSError:
+            pass
 
     now = datetime.now(timezone.utc)
     today_ymd = now.strftime("%Y%m%d")
@@ -462,6 +483,7 @@ def run_backend_checks():
     newest3 = days[-3:]
 
     calls = []
+    timeouts = []
 
     class TimeoutErr(Exception):
         pass
@@ -480,6 +502,7 @@ def run_backend_checks():
 
     def fake_get(url, **kw):
         calls.append(url)
+        timeouts.append(kw.get("timeout"))
         if re.search(r"/png/a/(cor2|hi)/(\d{4})/$", url):
             if mode["year"] == "timeout":
                 raise TimeoutErr("Read timed out")
@@ -496,12 +519,12 @@ def run_backend_checks():
     orig_get = backend.requests.get
     backend.requests.get = fake_get
     try:
-        backend._SECCHI_DAYS_CACHE.clear()
         backend._SECCHI_NOTICES.clear()
+        clear_cache_file()
         client = backend.app.test_client()
 
         # 1) no cache + all SECCHI requests time out
-        calls.clear()
+        calls.clear(); timeouts.clear()
         mode["year"] = "timeout"; mode["day"] = "timeout"
         r = client.get("/api/latest?cam=hi1a&backlog=1")
         data = r.get_json() or {}
@@ -511,11 +534,15 @@ def run_backend_checks():
         year_calls = [u for u in calls if re.search(r"/hi/\d{4}/$", u)]
         check("backend: each SECCHI year listing request is retried once (2 years x 2 attempts = 4)",
               len(year_calls) == 4, str(len(year_calls)))
-        check("backend: SECCHI_TIMEOUT_SEC is generous (>= 15s)",
-              getattr(backend, "SECCHI_TIMEOUT_SEC", 0) >= 15, str(getattr(backend, "SECCHI_TIMEOUT_SEC", None)))
+        check("backend: SECCHI timeout + 8s budget fit the mini-app 10s request limit",
+              getattr(backend, "SECCHI_TIMEOUT_SEC", 99) <= 4.5
+              and getattr(backend, "SECCHI_REQUEST_BUDGET_SEC", 99) <= 8.5
+              and all(t is not None and t <= 4.5 for t in timeouts),
+              f"timeout={getattr(backend, 'SECCHI_TIMEOUT_SEC', None)} budget={getattr(backend, 'SECCHI_REQUEST_BUDGET_SEC', None)} calls={timeouts}")
+        check("backend: failed SECCHI fetch writes no cache file", not read_cache_file(), str(read_cache_file())[:120])
 
-        # 2) success caches the day list and returns names with no notice
-        backend._SECCHI_DAYS_CACHE.clear()
+        # 2) success caches the day list in DATA_DIR and returns names with no notice
+        clear_cache_file()
         backend._SECCHI_NOTICES.clear()
         calls.clear()
         mode["year"] = "ok"; mode["day"] = "ok"
@@ -525,17 +552,17 @@ def run_backend_checks():
               data.get("ok") is True and len(data.get("names") or []) == 12 and "notice" not in data
               and any(n.startswith(newest3[-1]) for n in (data.get("names") or [])),
               f"ok={data.get('ok')} n={len(data.get('names') or [])} notice={data.get('notice')}")
-        check("backend: day list cached in _SECCHI_DAYS_CACHE after success",
-              "HI1A" in backend._SECCHI_DAYS_CACHE and len(backend._SECCHI_DAYS_CACHE["HI1A"].get("days") or []) >= 3,
-              str(backend._SECCHI_DAYS_CACHE.get("HI1A", {}).get("days")))
+        cache_file = read_cache_file()
+        check("backend: day list cached in DATA_DIR secchi_days_cache.json after success",
+              isinstance(cache_file.get("HI1A"), dict) and len(cache_file["HI1A"].get("days") or []) >= 3,
+              str(cache_file.get("HI1A", {}).get("days"))[:140])
 
-        # 3) after the 5-min fresh window, a year timeout uses the 24h fallback cache + notice
-        backend._SECCHI_DAYS_CACHE["HI1A"]["at"] -= 6 * 60 * 1000
+        # 3) a year timeout now uses the 24h file fallback cache + notice
         calls.clear()
         mode["year"] = "timeout"; mode["day"] = "ok"
         r = client.get("/api/latest?cam=hi1a&backlog=1")
         data = r.get_json() or {}
-        check("backend: year timeout falls back to the saved day list and returns the notice",
+        check("backend: year timeout falls back to the saved day list file and returns the notice",
               data.get("ok") is True and data.get("notice") == "SECCHI 서버 지연 · 저장된 날짜 목록으로 계속"
               and len(data.get("names") or []) == 12,
               f"ok={data.get('ok')} notice={data.get('notice')} n={len(data.get('names') or [])}")
@@ -544,8 +571,21 @@ def run_backend_checks():
               and len([u for u in calls if re.search(r"/1024/$", u)]) >= 3,
               str([u.split("/png/a/")[-1] for u in calls][:8]))
 
-        # 4) day folder timeout with year listing ok -> delay message (not empty success)
-        backend._SECCHI_DAYS_CACHE.clear()
+        # 4) saved day list older than 24h TTL is not used -> delay error
+        stale = read_cache_file()
+        stale["HI1A"]["at"] = int(now.timestamp() * 1000) - 25 * 3600 * 1000
+        with open(cache_path, "w", encoding="utf-8") as f:
+            json.dump(stale, f)
+        backend._SECCHI_NOTICES.clear()
+        mode["year"] = "timeout"; mode["day"] = "ok"
+        r = client.get("/api/latest?cam=hi1a&backlog=1")
+        data = r.get_json() or {}
+        check("backend: saved day list older than 24h TTL is not used -> SECCHI 서버 응답 지연 error",
+              data.get("ok") is False and data.get("error") == "SECCHI 서버 응답 지연(잠시 후 재시도)",
+              f"ok={data.get('ok')} err={data.get('error')}")
+
+        # 5) day folder timeout with year listing ok -> delay message (not empty success)
+        clear_cache_file()
         backend._SECCHI_NOTICES.clear()
         mode["year"] = "ok"; mode["day"] = "timeout"
         r = client.get("/api/latest?cam=hi1a&backlog=1")
@@ -556,7 +596,6 @@ def run_backend_checks():
     finally:
         backend.requests.get = orig_get
         try:
-            backend._SECCHI_DAYS_CACHE.clear()
             backend._SECCHI_NOTICES.clear()
         except Exception:
             pass
@@ -614,11 +653,13 @@ def main() -> int:
           "const APP_VERSION = 'v20';" in mini_html and "const SECCHI_NOTICE = {};" in mini_html
           and "if (data.notice) SECCHI_NOTICE[camKey] = String(data.notice);" in mini_html
           and "secchiNoticeTail(cam)" in mini_html)
-    static_check("backend app.py v20: SECCHI delay message, generous timeout, retry helper, day cache + notice",
+    static_check("backend app.py v20: SECCHI delay message, 4s timeout + 8s budget, retry helper, DATA_DIR day cache + notice",
           "SECCHI_DELAY_MESSAGE = \"SECCHI 서버 응답 지연(잠시 후 재시도)\"" in app_src
-          and "SECCHI_TIMEOUT_SEC = 15" in app_src
-          and "for _ in range(2):" in app_src and "def _secchi_get_listing(url):" in app_src
-          and "_SECCHI_DAYS_CACHE = {}" in app_src and "SECCHI_FALLBACK_NOTICE" in app_src
+          and "SECCHI_TIMEOUT_SEC = 4.0" in app_src
+          and "SECCHI_REQUEST_BUDGET_SEC = 8.0" in app_src
+          and 'SECCHI_CACHE_FILE = os.path.join(DATA_DIR, "secchi_days_cache.json")' in app_src
+          and "for _ in range(2):" in app_src and "def _secchi_get_listing(url, deadline=None):" in app_src
+          and "def _secchi_read_days_cache():" in app_src and "SECCHI_FALLBACK_NOTICE" in app_src
           and "base[\"notice\"] = _SECCHI_NOTICES[camera]" in app_src)
     static_check("README documents v20 SECCHI resilience and current version badge v20",
           "v20" in readme and "SECCHI" in readme and "soho_comet_secchi_days_v1" in readme

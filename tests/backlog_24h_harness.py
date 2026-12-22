@@ -39,8 +39,10 @@ Usage: python3 tests/backlog_24h_harness.py
 """
 import importlib.util
 import json
+import os
 import re
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from quickjs import Context
@@ -485,6 +487,8 @@ def run_backend_checks():
     spec = importlib.util.spec_from_file_location("soho_mini_app_v19_harness", APP_PY)
     backend = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(backend)
+    # v20: keep the backend's SECCHI fallback cache file inside a temp dir (not the repo)
+    backend.SECCHI_CACHE_FILE = os.path.join(tempfile.mkdtemp(prefix="soho_v19_harness_"), "secchi_days_cache.json")
     check("mini-app backend defines BACKLOG_WINDOW_MS = 24h",
           getattr(backend, "BACKLOG_WINDOW_MS", None) == 24 * 60 * 60 * 1000,
           str(getattr(backend, "BACKLOG_WINDOW_MS", None)))
