@@ -14,8 +14,8 @@ Covers the 2026-12-22 v19 real-use bug where `밀린 후보 검사` showed
     - localStorage day cache key + 24h TTL, SECCHI_DELAY_MESSAGE, fallback notice
     - no obsolete 'SECCHI 연도 폴더에 날짜가 없습니다' error remains
     - mini-app page receives backend `notice`, v20 version strings
-    - backend app.py: 4s timeout + 1 retry within an 8s budget (fits the mini-app 10s request
-      limit), 24h DATA_DIR day cache fallback + notice
+    - backend app.py: direct 2.5s probe + r.jina.ai mirror (5.5s) within an 8s budget (fits the
+      mini-app 10s request limit), 24h DATA_DIR day cache fallback + notice
 
   PWA runtime (QuickJS mocked DOM/fetch/clock/localStorage):
     - proxy error HTML (>20 chars, no YYYYMMDD/ date) is rejected route by route; a valid
@@ -37,12 +37,13 @@ Covers the 2026-12-22 v19 real-use bug where `밀린 후보 검사` showed
     - fetchLatestInfo stores/clears the backend notice and surfaces the delay error message
 
   Mini-app backend (app.py, requests mocked, Flask test client):
-    - no cache + SECCHI timeouts -> ok=False with 'SECCHI 서버 응답 지연(잠시 후 재시도)'
-      and each year listing is retried once; per-attempt timeout <= 4s and budget <= 8s
+    - no cache + SECCHI timeouts -> ok=False with 'SECCHI 서버 응답 지연(잠시 후 재시도)';
+      direct 2.5s probe then cache-busted r.jina.ai mirror (5.5s, retry) within an 8s budget
+    - direct error HTML rejected -> r.jina.ai mirror returns the valid listing
     - success caches the day list in DATA_DIR/secchi_days_cache.json and returns no notice
     - after a year timeout the 24h saved list is used and the response carries the fallback notice
     - a saved list older than 24h TTL is not used -> delay error
-    - day folder timeouts with year listing ok -> delay error
+    - day folder timeouts or error HTML with year listing ok handled via mirror / delay error
 
 Usage: python3 tests/v20_secchi_resilience_harness.py
 """
@@ -478,9 +479,9 @@ def run_backend_checks():
             pass
 
     now = datetime.now(timezone.utc)
-    today_ymd = now.strftime("%Y%m%d")
     days = [(now - timedelta(days=k)).strftime("%Y%m%d") for k in range(8, -1, -1)]
     newest3 = days[-3:]
+    html_err = '<html><head><title>502 Bad Gateway</title></head><body>upstream proxy error page from relay, try again later</body></html>'
 
     calls = []
     timeouts = []
@@ -503,16 +504,24 @@ def run_backend_checks():
     def fake_get(url, **kw):
         calls.append(url)
         timeouts.append(kw.get("timeout"))
-        if re.search(r"/png/a/(cor2|hi)/(\d{4})/$", url):
+        u = url
+        is_jina = u.startswith("https://r.jina.ai/")
+        if is_jina:
+            u = u[len("https://r.jina.ai/"):].split("?")[0]
+        if re.search(r"/png/a/(cor2|hi)/(\d{4})/$", u):
+            yr = re.search(r"/(\d{4})/$", u).group(1)
             if mode["year"] == "timeout":
                 raise TimeoutErr("Read timed out")
-            yr = re.search(r"/(\d{4})/$", url).group(1)
+            if mode["year"] == "html" and not is_jina:
+                return Resp(html_err)  # direct returns a proxy error page; jina must rescue it
             ds = [d for d in days if d.startswith(yr)]
             return Resp("\n".join(f'<a href="{d}/">{d}/</a>' for d in ds))
-        m = re.search(r"/png/a/(cor2|hi)/\d{4}/(\d{8})/1024/$", url)
+        m = re.search(r"/png/a/(cor2|hi)/\d{4}/(\d{8})/1024/$", u)
         if m:
             if mode["day"] == "timeout":
                 raise TimeoutErr("Read timed out")
+            if mode["day"] == "html" and not is_jina:
+                return Resp(html_err)
             return Resp(day_names_for(m.group(1), m.group(2)))
         return Resp("", status=404)
 
@@ -531,17 +540,40 @@ def run_backend_checks():
         check("backend: no cache + SECCHI timeout -> ok=False with SECCHI 서버 응답 지연(잠시 후 재시도)",
               data.get("ok") is False and data.get("error") == "SECCHI 서버 응답 지연(잠시 후 재시도)",
               str(data.get("error")))
-        year_calls = [u for u in calls if re.search(r"/hi/\d{4}/$", u)]
-        check("backend: each SECCHI year listing request is retried once (2 years x 2 attempts = 4)",
-              len(year_calls) == 4, str(len(year_calls)))
-        check("backend: SECCHI timeout + 8s budget fit the mini-app 10s request limit",
-              getattr(backend, "SECCHI_TIMEOUT_SEC", 99) <= 4.5
+        year_direct = [u for u in calls if not u.startswith("https://r.jina.ai/") and re.search(r"/hi/\d{4}/$", u)]
+        year_jina = [u for u in calls if u.startswith("https://r.jina.ai/") and re.search(r"/hi/\d{4}/\?", u)]
+        check("backend: year listing tries direct once, then r.jina.ai mirror (cache-busted) with retry",
+              len(year_direct) == 1 and len(year_jina) >= 1 and len(set(year_jina)) == len(year_jina)
+              and all("_t=" in u for u in year_jina),
+              f"direct={len(year_direct)} jina={len(year_jina)}")
+        check("backend: 2.5s direct probe + 5.5s jina timeout fit the mini-app 10s request limit (8s budget)",
+              abs(getattr(backend, "SECCHI_DIRECT_TIMEOUT_SEC", 99) - 2.5) < 1e-6
+              and getattr(backend, "SECCHI_TIMEOUT_SEC", 99) <= 6.0
               and getattr(backend, "SECCHI_REQUEST_BUDGET_SEC", 99) <= 8.5
-              and all(t is not None and t <= 4.5 for t in timeouts),
-              f"timeout={getattr(backend, 'SECCHI_TIMEOUT_SEC', None)} budget={getattr(backend, 'SECCHI_REQUEST_BUDGET_SEC', None)} calls={timeouts}")
+              and all(t is not None and t <= 5.6 for t in timeouts)
+              and timeouts[0] == 2.5,
+              f"direct={getattr(backend, 'SECCHI_DIRECT_TIMEOUT_SEC', None)} jina={getattr(backend, 'SECCHI_TIMEOUT_SEC', None)} budget={getattr(backend, 'SECCHI_REQUEST_BUDGET_SEC', None)} calls={timeouts}")
         check("backend: failed SECCHI fetch writes no cache file", not read_cache_file(), str(read_cache_file())[:120])
 
-        # 2) success caches the day list in DATA_DIR and returns names with no notice
+        # 2) direct errors as HTML -> r.jina.ai mirror rescues; day list is cached in DATA_DIR
+        clear_cache_file()
+        backend._SECCHI_NOTICES.clear()
+        calls.clear()
+        mode["year"] = "html"; mode["day"] = "ok"
+        r = client.get("/api/latest?cam=hi1a&backlog=1")
+        data = r.get_json() or {}
+        check("backend: direct error HTML rejected -> r.jina.ai mirror returns names (no notice)",
+              data.get("ok") is True and len(data.get("names") or []) == 12 and "notice" not in data,
+              f"ok={data.get('ok')} n={len(data.get('names') or [])} notice={data.get('notice')}")
+        check("backend: direct error HTML really triggered the jina mirror route",
+              any(u.startswith("https://r.jina.ai/") and "/hi/2026/?" in u for u in calls),
+              str([x[:52] for x in calls][:4]))
+        cache_file = read_cache_file()
+        check("backend: day list cached in DATA_DIR secchi_days_cache.json after success",
+              isinstance(cache_file.get("HI1A"), dict) and len(cache_file["HI1A"].get("days") or []) >= 3,
+              str(cache_file.get("HI1A", {}).get("days"))[:140])
+
+        # 3) success via direct has no notice and reads only the newest 3 day folders
         clear_cache_file()
         backend._SECCHI_NOTICES.clear()
         calls.clear()
@@ -552,12 +584,17 @@ def run_backend_checks():
               data.get("ok") is True and len(data.get("names") or []) == 12 and "notice" not in data
               and any(n.startswith(newest3[-1]) for n in (data.get("names") or [])),
               f"ok={data.get('ok')} n={len(data.get('names') or [])} notice={data.get('notice')}")
-        cache_file = read_cache_file()
-        check("backend: day list cached in DATA_DIR secchi_days_cache.json after success",
-              isinstance(cache_file.get("HI1A"), dict) and len(cache_file["HI1A"].get("days") or []) >= 3,
-              str(cache_file.get("HI1A", {}).get("days"))[:140])
+        day_calls = sorted({
+            m.group(1)
+            for x in calls
+            if not x.startswith("https://r.jina.ai/")
+            for m in [re.search(r"/hi/\d{4}/(\d{8})/1024/$", x)]
+            if m
+        })
+        check("backend: HI1A day folder requests are exactly the newest 3 days",
+              day_calls == newest3, f"{day_calls} vs {newest3}")
 
-        # 3) a year timeout now uses the 24h file fallback cache + notice
+        # 4) a year timeout now uses the 24h file fallback cache + notice
         calls.clear()
         mode["year"] = "timeout"; mode["day"] = "ok"
         r = client.get("/api/latest?cam=hi1a&backlog=1")
@@ -566,12 +603,11 @@ def run_backend_checks():
               data.get("ok") is True and data.get("notice") == "SECCHI 서버 지연 · 저장된 날짜 목록으로 계속"
               and len(data.get("names") or []) == 12,
               f"ok={data.get('ok')} notice={data.get('notice')} n={len(data.get('names') or [])}")
-        check("backend: fallback still reads day folders after the year timeout (retried 2x per year)",
-              len([u for u in calls if re.search(r"/hi/\d{4}/$", u)]) == 4
-              and len([u for u in calls if re.search(r"/1024/$", u)]) >= 3,
+        check("backend: fallback still reads day folders after the year timeout",
+              len([u for u in calls if re.search(r"/1024/$", u)]) >= 3,
               str([u.split("/png/a/")[-1] for u in calls][:8]))
 
-        # 4) saved day list older than 24h TTL is not used -> delay error
+        # 5) saved day list older than 24h TTL is not used -> delay error
         stale = read_cache_file()
         stale["HI1A"]["at"] = int(now.timestamp() * 1000) - 25 * 3600 * 1000
         with open(cache_path, "w", encoding="utf-8") as f:
@@ -584,7 +620,7 @@ def run_backend_checks():
               data.get("ok") is False and data.get("error") == "SECCHI 서버 응답 지연(잠시 후 재시도)",
               f"ok={data.get('ok')} err={data.get('error')}")
 
-        # 5) day folder timeout with year listing ok -> delay message (not empty success)
+        # 6) day folder timeout with year listing ok -> delay message (not empty success)
         clear_cache_file()
         backend._SECCHI_NOTICES.clear()
         mode["year"] = "ok"; mode["day"] = "timeout"
@@ -593,6 +629,16 @@ def run_backend_checks():
         check("backend: year listing ok but every day folder times out -> SECCHI 서버 응답 지연 error",
               data.get("ok") is False and data.get("error") == "SECCHI 서버 응답 지연(잠시 후 재시도)",
               f"ok={data.get('ok')} err={data.get('error')}")
+
+        # 7) day folder direct error HTML -> jina mirror rescues the day listing
+        clear_cache_file()
+        backend._SECCHI_NOTICES.clear()
+        mode["year"] = "ok"; mode["day"] = "html"
+        r = client.get("/api/latest?cam=hi1a&backlog=1")
+        data = r.get_json() or {}
+        check("backend: day folder direct error HTML rejected -> jina mirror returns names",
+              data.get("ok") is True and len(data.get("names") or []) == 12,
+              f"ok={data.get('ok')} n={len(data.get('names') or [])}")
     finally:
         backend.requests.get = orig_get
         try:
@@ -653,12 +699,15 @@ def main() -> int:
           "const APP_VERSION = 'v20';" in mini_html and "const SECCHI_NOTICE = {};" in mini_html
           and "if (data.notice) SECCHI_NOTICE[camKey] = String(data.notice);" in mini_html
           and "secchiNoticeTail(cam)" in mini_html)
-    static_check("backend app.py v20: SECCHI delay message, 4s timeout + 8s budget, retry helper, DATA_DIR day cache + notice",
+    static_check("backend app.py v20: SECCHI delay message, 2.5s direct probe + 5.5s jina mirror (8s budget), validated listing, DATA_DIR day cache + notice",
           "SECCHI_DELAY_MESSAGE = \"SECCHI 서버 응답 지연(잠시 후 재시도)\"" in app_src
-          and "SECCHI_TIMEOUT_SEC = 4.0" in app_src
+          and "SECCHI_DIRECT_TIMEOUT_SEC = 2.5" in app_src
+          and "SECCHI_TIMEOUT_SEC = 5.5" in app_src
           and "SECCHI_REQUEST_BUDGET_SEC = 8.0" in app_src
           and 'SECCHI_CACHE_FILE = os.path.join(DATA_DIR, "secchi_days_cache.json")' in app_src
-          and "for _ in range(2):" in app_src and "def _secchi_get_listing(url, deadline=None):" in app_src
+          and "def _secchi_get_listing(url, deadline=None, validate=None):" in app_src
+          and '"https://r.jina.ai/" + url' in app_src
+          and "X-No-Cache" in app_src
           and "def _secchi_read_days_cache():" in app_src and "SECCHI_FALLBACK_NOTICE" in app_src
           and "base[\"notice\"] = _SECCHI_NOTICES[camera]" in app_src)
     static_check("README documents v20 SECCHI resilience and current version badge v20",
